@@ -21,7 +21,7 @@
 # This name will be used in the '-P...' option of VDR to load the plugin.
 # By default the main source file also carries this name.
 #
-PLUGIN = image_next
+PLUGIN = image
 
 #### The version number of this plugin (taken from the main source file):
 
@@ -135,7 +135,7 @@ ifndef WITHOUT_LIBEXIF
 endif
 
 ### Install the reference XML as a package asset, not into arbitrary third-party skins.
-SKINDESIGNER_TEMPLATE_DIR ?= /usr/share/vdr-plugin-image-next/skindesigner
+SKINDESIGNER_TEMPLATE_DIR ?= /usr/share/vdr-plugin-image/skindesigner
 
 ### The main target:
 
@@ -193,7 +193,7 @@ install-lib: $(SOFILE)
 	install -D $^ $(DESTDIR)$(LIBDIR)/$^.$(APIVERSION)
 
 install-skin-template:
-	install -D -m644 skindesigner/plug-image_next-grid.xml $(DESTDIR)$(SKINDESIGNER_TEMPLATE_DIR)/plug-image_next-grid.xml
+	install -D -m644 skindesigner/plug-image-grid.xml $(DESTDIR)$(SKINDESIGNER_TEMPLATE_DIR)/plug-image-grid.xml
 
 install: install-lib install-i18n install-skin-template
 

@@ -83,7 +83,7 @@ cImageControl::cImageControl(cSlideShow * pNewSlideShow, bool autoplay)
   // rendered, then return to the normal idle cadence.
   SetNeedsFastResponse(true);
   // Notity all cStatusMonitor
-  cStatus::MsgReplaying(this, "image_next", NULL, true );
+  cStatus::MsgReplaying(this, "image", NULL, true );
   
   m_tStarted = time(NULL);
   
@@ -128,7 +128,7 @@ cImageControl::cImageControl(cSlideShow * pNewSlideShow, bool autoplay)
 cImageControl::~cImageControl()
 {
   // Notity cleanup all cStatusMonitor
-  cStatus::MsgReplaying(this, "image_next", NULL, false);
+  cStatus::MsgReplaying(this, "image", NULL, false);
   // Stop the worker and detach while the direct-output mode is still
   // active; hiding first would send it back into legacy video output.
   Stop();
@@ -365,7 +365,7 @@ void cImageControl::ShowStatusMsg()
       if(m_szLastShowStatusMsg)
         free(m_szLastShowStatusMsg);
       m_szLastShowStatusMsg = sz;
-      cStatus::MsgReplaying(this, "image_next" , m_szLastShowStatusMsg, true );
+      cStatus::MsgReplaying(this, "image" , m_szLastShowStatusMsg, true );
     }
     else 
       free(sz);

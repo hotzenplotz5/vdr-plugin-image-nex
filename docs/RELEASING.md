@@ -1,4 +1,4 @@
-# VDR image_next — release procedure
+# VDR image — release procedure
 
 The plugin is developed on a single feature branch until accepted. Do not
 create extra release branches, merge to `master`, tag or publish a package
@@ -22,9 +22,9 @@ No public release is implied by development version strings.
 2. Native plugin compiles and links against VDR 2.8.4.
 3. Skindesigner-enabled build compiles with the matching API package.
 4. Debian/Ubuntu package builds cleanly and contains
-   `libvdr-image_next.so.<APIVERSION>` and the bundled
-   `plug-image_next-grid.xml` template under
-   `/usr/share/vdr-plugin-image-next/skindesigner/`.
+   `libvdr-image.so.<APIVERSION>` and the bundled
+   `plug-image-grid.xml` template under
+   `/usr/share/vdr-plugin-image/skindesigner/`.
 5. Verify `debian/copyright`, COPYING and original authorship notices.
 6. Document all changes in CHANGELOG.md and HISTORY.
 
@@ -43,4 +43,4 @@ VERSION and debian/changelog currently describe 0.7.0-rc1. Confirm the CI
 build on this exact candidate commit and verify the compiled VDR Version()
 against VERSION. Obtain user approval and device validation before creating
 a Git tag or publishing a package. Repeat acceptance checks for final
-0.7.0. This repository's current PR is a draft.
+0.7.0. The upstream review branch preserves the original image plugin identity.

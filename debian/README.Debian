@@ -1,4 +1,4 @@
-vdr-plugin-image-next: Debian/Ubuntu packaging
+vdr-plugin-image: Debian/Ubuntu packaging
 ================================================
 
 The original ffmpeg-free/MPEG-2 encoder warning in this file (2008) is
@@ -19,7 +19,7 @@ Skindesigner view template
 --------------------------
 The package installs:
 
-  /usr/share/vdr-plugin-image-next/skindesigner/plug-image_next-grid.xml
+  /usr/share/vdr-plugin-image/skindesigner/plug-image-grid.xml
 
 Skindesigner templates are skin-specific. This file MUST be placed into
 the xmlfiles/ directory of the ACTIVE Skindesigner skin, using the skin's
@@ -28,6 +28,6 @@ does not silently modify installed third-party skins. Native grid remains
 available if the XML view is absent. The plugin's own README explains
 the expected template name and native fallback.
 
-The package never installs sample image sources automatically, does not
-alter the user's photographs, and does not modify VDR's existing output
-plugin configuration.
+The package retains the existing Debian image source/configuration paths.
+It does not alter the user's photographs or VDR's existing output plugin
+configuration.

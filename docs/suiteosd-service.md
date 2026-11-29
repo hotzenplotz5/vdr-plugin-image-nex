@@ -1,6 +1,6 @@
-# Local VDR image_next services for SuiteOSD (v1.0)
+# Local VDR image services (v1.0)
 
-image_next remains the single owner of photo source configuration,
+The image plugin remains the single owner of photo source configuration,
 directory discovery, thumbnail decoding and fullscreen/slideshow playback.
 
 The shared header `image-next-service-v1.h` is copied verbatim in
@@ -11,11 +11,11 @@ The shared header `image-next-service-v1.h` is copied verbatim in
 | --- | --- | --- |
 | `ImageNext-Browse-v1.0` | `imagenext::Browse` | `source=-1`: configured source names; else directory entries |
 | `ImageNext-Thumbnail-v1.0` | `imagenext::Thumbnail` | Enqueue/read from existing 64 MiB asynchronous bitmap cache; `ready=false` while decoding |
-| `ImageNext-Play-v1.0` | `imagenext::Play` | Start existing image-next `cImageControl` with chosen photo and slideshow flag |
+| `ImageNext-Play-v1.0` | `imagenext::Play` | Start existing `cImageControl` with chosen photo and slideshow flag |
 
-Clients use `cPluginManager::GetPlugin("image_next")` and check
+Clients of this upstream candidate use `cPluginManager::GetPlugin("image")` and check
 `Service(..., request)` plus the request's explicit `success`/`ready`/
-`started` status flags.
+`started` status flags. Existing SuiteOSD versions target the separate `image_next` fork; they need a provider-name discovery adjustment to use this upstream candidate. Service identifiers and the shared ABI header are unchanged.
 
 All paths are relative to a configured `imagesources.conf` source, not
 absolute arbitrary filesystem paths. The service rejects empty/invalid

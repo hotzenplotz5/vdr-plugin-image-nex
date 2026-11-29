@@ -10,7 +10,7 @@ override_dh_auto_build:
 	dh_auto_build -- WITH_SKINDESIGNER=auto
 
 override_dh_auto_install:
-	dh_auto_install --destdir=debian/vdr-plugin-image-next
+	dh_auto_install --destdir=debian/vdr-plugin-image
 
 %:
 	dh $@ --with vdrplugin

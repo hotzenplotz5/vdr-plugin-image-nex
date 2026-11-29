@@ -1,6 +1,6 @@
 # Changelog
 
-This is the development changelog of `vdr-plugin-image-nex`. The original
+This is the development changelog for the upstream `image` modernization candidate. The original
 plugin's full historical record remains in [HISTORY](HISTORY).
 
 This fork uses [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
@@ -9,7 +9,7 @@ Unreleased work stays in the existing development branch and is not a release.
 
 ## [Unreleased]
 
-No additional runtime changes beyond the candidate documented below.
+- Restored the original VDR plugin name `image`, its configuration and Debian package paths, translation domain, and Skindesigner template name for upstream review. The native service ABI remains unchanged; consumers must discover `image` instead of `image_next`.
 
 ## [0.7.0-rc1] — 2026-11-25 (candidate only, not tagged or published)
 
@@ -56,8 +56,8 @@ No additional runtime changes beyond the candidate documented below.
 
 ### Verification
 - [Candidate CI #99](https://github.com/hotzenplotz5/vdr-plugin-image-nex/actions/runs/45956632175)
-  passed all three jobs at source commit `96cdf0b82351db290562fb30f8706593d9a6308d`.
-  Ubuntu 24.04 native build and Debian package content checks passed.
+  passed all three jobs on the pre-rename fork at source commit `96cdf0b82351db290562fb30f8706593d9a6308d`.
+  Ubuntu 24.04 native build and Debian package content checks passed on that fork. The upstream identity changes require their own CI.
 - The official VDR 2.8.4 release-source build passed CI, both without
   Skindesigner and with the Skindesigner API compiled against VDR 2.8.4.
 - Runtime output on a real VDR is not yet verified. This candidate exists

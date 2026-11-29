@@ -26,8 +26,18 @@ class ReleaseMetadataTests(unittest.TestCase):
         version = text("VERSION").strip().replace("-", "~")
         deb = text("debian/changelog")
         header = deb.splitlines()[0]
-        self.assertIn(f"vdr-plugin-image-next ({version}-1)", header)
+        self.assertIn(f"vdr-plugin-image ({version}-1)", header)
         self.assertIn("UNRELEASED", header)
+
+    def test_original_plugin_identity(self):
+        self.assertRegex(text("Makefile"), r"(?m)^PLUGIN\s*=\s*image$")
+        self.assertIn('g_szConfigDirectory = "image";', text("image.c"))
+        self.assertIn('structure->name = "image";', text("image.c"))
+        self.assertTrue((ROOT / "skindesigner/plug-image-grid.xml").is_file())
+        self.assertFalse((ROOT / "skindesigner/plug-image_next-grid.xml").exists())
+        self.assertIn("Source: vdr-plugin-image\n", text("debian/control"))
+        self.assertIn("Package: vdr-plugin-image\n", text("debian/control"))
+        self.assertIn("dh_auto_install --destdir=debian/vdr-plugin-image", text("debian/rules"))
 
     def test_existing_gpl_or_later_grant_is_preserved(self):
         copying = text("COPYING")
@@ -46,13 +56,13 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertIn("install: install-lib install-i18n install-skin-template",
                       makefile)
         self.assertIn("$(DESTDIR)$(SKINDESIGNER_TEMPLATE_DIR)", makefile)
-        self.assertIn("plug-image_next-grid.xml", makefile)
+        self.assertIn("plug-image-grid.xml", makefile)
         self.assertIn("does not silently modify", text("debian/README.Debian"))
 
     def test_obsolete_debian_dependencies_are_removed(self):
         deps = text("debian/control")
         for obsolete in ("cdbs,", "libxvidcore-dev", "libmp3lame-dev",
-                         "libskindesignerapi-dev\n", "vdr-plugin-image-next-dbg"):
+                         "libskindesignerapi-dev\n", "vdr-plugin-image-dbg"):
             self.assertNotIn(obsolete, deps)
         self.assertIn("${vdr:Depends}", deps)
         self.assertIn("vdr-dev", deps)

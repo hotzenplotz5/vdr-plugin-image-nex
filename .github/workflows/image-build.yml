@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/skindesigner-grid-20261125
+      - upstream/image-modernization
   pull_request:
   workflow_dispatch:
 
@@ -26,25 +27,25 @@ jobs:
         run: python3 -m unittest discover -s tests -v
 
       - name: Native build without Skindesigner
-        run: make -j2 WITH_SKINDESIGNER=0 libvdr-image_next.so
+        run: make -j2 WITH_SKINDESIGNER=0 libvdr-image.so
 
       - name: Confirm native plugin embeds the VERSION value
         run: |
-          test -s libvdr-image_next.so
-          strings libvdr-image_next.so | grep -Fx "$(cat VERSION)"
+          test -s libvdr-image.so
+          strings libvdr-image.so | grep -Fx "$(cat VERSION)"
 
       - name: Build Debian package without root installation
         run: dpkg-buildpackage --build=binary --no-sign
 
       - name: Inspect installed package contents
         run: |
-          deb=$(find .. -maxdepth 1 -name 'vdr-plugin-image-next_*.deb' -print -quit)
+          deb=$(find .. -maxdepth 1 -name 'vdr-plugin-image_*.deb' -print -quit)
           test -n "$deb"
           dpkg-deb --field "$deb" Version Depends
           expected="$(sed 's/-/~/g' VERSION)-1"
           test "$(dpkg-deb --field "$deb" Version)" = "$expected"
-          dpkg-deb --contents "$deb" | grep -F 'libvdr-image_next.so.'
-          dpkg-deb --contents "$deb" | grep -F 'plug-image_next-grid.xml'
+          dpkg-deb --contents "$deb" | grep -F 'libvdr-image.so.'
+          dpkg-deb --contents "$deb" | grep -F 'plug-image-grid.xml'
 
   vdr-2-8-4:
     runs-on: ubuntu-24.04
@@ -72,8 +73,8 @@ jobs:
       - name: Compile against official VDR 2.8.4
         run: |
           make -j2 WITH_SKINDESIGNER=0 \
-            VDRDIR="$RUNNER_TEMP/vdr" libvdr-image_next.so
-          test -s libvdr-image_next.so
+            VDRDIR="$RUNNER_TEMP/vdr" libvdr-image.so
+          test -s libvdr-image.so
 
   skindesigner-build:
     runs-on: ubuntu-24.04
@@ -112,5 +113,5 @@ jobs:
       - name: Compile plugin with Skindesigner against VDR 2.8.4
         run: |
           export PKG_CONFIG_PATH="$RUNNER_TEMP/sd-sdk/lib/pkgconfig:$PKG_CONFIG_PATH"
-          make -j2 WITH_SKINDESIGNER=1 VDRDIR="$RUNNER_TEMP/vdr" libvdr-image_next.so
-          test -s libvdr-image_next.so
+          make -j2 WITH_SKINDESIGNER=1 VDRDIR="$RUNNER_TEMP/vdr" libvdr-image.so
+          test -s libvdr-image.so

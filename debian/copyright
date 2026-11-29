@@ -1,5 +1,5 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: vdr-plugin-image-next
+Upstream-Name: vdr-plugin-image
 Source: https://github.com/hotzenplotz5/vdr-plugin-image-nex
 Comment: This fork keeps the original copyright and license notices.
  The legacy COPYING file contains the full GPL version 2 text; the

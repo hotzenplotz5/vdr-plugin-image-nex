@@ -1,9 +1,10 @@
-vdr-plugin-image-next (0.7.0~rc1-1) UNRELEASED; urgency=medium
+vdr-plugin-image (0.7.0~rc1-1) UNRELEASED; urgency=medium
 
   * Prepare 0.7.0 release candidate after native, VDR 2.8.4 and
     Skindesigner-enabled source builds succeeded in GitHub CI.
   * Keep this package unreleased until VDR device testing is completed.
   * Retain automatic true-colour OSD playback and MPEG-2 fallback.
+  * Keep the original upstream image plugin and Debian package identity.
 
  -- Holger Schvestka <hotzenplotz5@gmx.de>  Wed, 25 Nov 2026 17:45:00 +0100
 

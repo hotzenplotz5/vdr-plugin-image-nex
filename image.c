@@ -23,7 +23,7 @@
 #include "data-image.h"
 #include "menu-image.h"
 #include "control-image.h"
-// Local VDR service bridge consumed by SuiteOSD (image_next owns files/player).
+// Local VDR service bridge consumed by SuiteOSD (image owns files/player).
 extern bool HandleImageNextSuiteService(const char *id, void *data);
 #include <vdr/i18n.h>
 #include "commands.h"
@@ -68,7 +68,7 @@ bool cPluginImage::SetupParse(const char *szName, const char *szValue)
 	return ImageSetup.SetupParse(szName,szValue);
 }
 
-const char *g_szConfigDirectory = "image_next";
+const char *g_szConfigDirectory = "image";
 
 const char *cPluginImage::CommandLineHelp(void)
 {
@@ -115,7 +115,7 @@ void cPluginImage::RegisterSkinDesigner(void)
     return;
 
   skindesignerapi::cPluginStructure *structure = new skindesignerapi::cPluginStructure();
-  structure->name = "image_next";
+  structure->name = "image";
   structure->libskindesignerAPIVersion = LIBSKINDESIGNERAPIVERSION;
   structure->RegisterRootView("grid");
 
@@ -139,7 +139,7 @@ void cPluginImage::RegisterSkinDesigner(void)
     return;
   }
   m_pluginStructure = structure;
-  isyslog("imageplugin: registered Skindesigner view image_next/grid");
+  isyslog("imageplugin: registered Skindesigner view image/grid");
 }
 #endif
 
@@ -157,8 +157,8 @@ bool cPluginImage::Start(void)
   cString szConfSource = AddDirectory(ConfigDirectory(g_szConfigDirectory),  "imagesources.conf");
   ImageSources.Load(szConfSource);
 
-  // Fallback 1: Lade aus altem Ordner "image", falls der neue leer ist
-  if(ImageSources.Count() < 1) {
+  // A custom config directory may fall back to the original image directory.
+  if (ImageSources.Count() < 1 && strcmp(g_szConfigDirectory, "image") != 0) {
     cString szOldConfSource = AddDirectory(ConfigDirectory("image"), "imagesources.conf");
     ImageSources.Load(szOldConfSource);
   }

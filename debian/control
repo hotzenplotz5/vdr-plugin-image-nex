@@ -1,4 +1,4 @@
-Source: vdr-plugin-image-next
+Source: vdr-plugin-image
 Section: video
 Priority: optional
 Maintainer: Holger Schvestka <hotzenplotz5@gmx.de>
@@ -17,7 +17,7 @@ Homepage: https://github.com/hotzenplotz5/vdr-plugin-image-nex
 Vcs-Git: https://github.com/hotzenplotz5/vdr-plugin-image-nex.git
 Vcs-Browser: https://github.com/hotzenplotz5/vdr-plugin-image-nex
 
-Package: vdr-plugin-image-next
+Package: vdr-plugin-image
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${vdr:Depends}
 Description: native photo viewer and slideshow for VDR

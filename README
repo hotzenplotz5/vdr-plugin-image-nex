@@ -1,4 +1,4 @@
-VDR image_next — native image viewer and slideshow
+VDR image — native image viewer and slideshow
 =================================================
 
 This fork builds on the VDR Image plugin and its 2022 FFmpeg updates.
@@ -21,8 +21,8 @@ to build without the Skindesigner API, even when it is installed.
 
 Configuring sources
 -------------------
-Place imagesources.conf in the image_next plugin configuration directory.
-Legacy entries from the image plugin configuration directory are also read.
+Place imagesources.conf in the image plugin configuration directory.
+The original plugin identity and configuration paths are preserved.
 
 Syntax: path;display name;needs mount (0/1);filename patterns
 Example:
@@ -33,17 +33,19 @@ The menu instead displays "No image sources configured".
 
 SuiteOSD image gallery (native VDR services)
 ------------------------------------------
-The SuiteOSD plugin can request configured photo sources, browse folders,
-receive thumbnails from image_next's existing asynchronous cache and launch
-a selected photo/slideshow through the existing image_next player. No second
+Compatible VDR plugins can request configured photo sources, browse folders,
+receive thumbnails from image's existing asynchronous cache and launch
+a selected photo/slideshow through the existing image player. No second
 decoder, player or HTTP API is added. Every relative path is validated
 against an imagesources.conf root after resolving symlinks.
 
 The versioned C++ VDR plugin service ABI is documented in
 docs/suiteosd-service.md and image-next-service-v1.h. Both plugins must
 be built against the same VDR ABI. SuiteOSD's initial gallery is
-implemented on its main development branch (0.9.3-dev). Actual VDR
-remote-control and TV output acceptance is still required.
+implemented on its main development branch (0.9.3-dev), targeting the
+image_next fork. To use this upstream candidate, the consumer must discover
+plugin name image instead of image_next. Actual VDR remote-control and TV
+output acceptance is still required.
 
 Picture output
 --------------
@@ -66,25 +68,25 @@ former controls only the legacy MPEG-2 output mode.
 
 Display modes
 -------------
-In the image_next plugin setup:
+In the image plugin setup:
   0: List
   1: Grid (C++)      -- works with the native VDR OSD, without Skindesigner
   2: Grid (Skin XML) -- needs a compatible active Skindesigner skin
 
 IMPORTANT: Building against Skindesigner is not enough! The active XML skin
-must provide the template named plug-image_next-grid.xml. A reference
-template is included in skindesigner/plug-image_next-grid.xml.
+must provide the template named plug-image-grid.xml. A reference
+template is included in skindesigner/plug-image-grid.xml.
 The build records the actual libskindesignerapi version from pkg-config.
 Install a copy into the xmlfiles/ directory of your ACTIVE Skindesigner skin,
 then reload the skin or restart VDR as required by Skindesigner.
 For example, the target filename is:
-  <skindesigner skin root>/<active-skin>/xmlfiles/plug-image_next-grid.xml
+  <skindesigner skin root>/<active-skin>/xmlfiles/plug-image-grid.xml
 
 The active skin's location is configured by the Skindesigner plugin. Do not
 assume a fixed yaVDR, MLD, or Debian path.
 
 This file matches the following C++ registrations:
-  plugin name   image_next
+  plugin name   image
   root view     grid
   view elements background / header
   view grid     imagegrid
