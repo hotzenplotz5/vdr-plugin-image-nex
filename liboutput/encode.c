@@ -65,7 +65,7 @@ cEncode::cEncode(unsigned int nNumberOfFramesToEncode)
 #endif
 //    esyslog("imageplugin: width %d height %d\n",m_nWidth, m_nHeight);
     m_pFrameSizes = new unsigned int[m_nNumberOfFramesToEncode];
-    memset (m_pFrameSizes, 0, sizeof(int) * m_nNumberOfFramesToEncode);
+    memset (m_pFrameSizes, 0, sizeof(*m_pFrameSizes) * m_nNumberOfFramesToEncode);
     // Just a wild guess: 3 x output image size should be enough for the MPEG
     m_nMaxMPEGSize = m_nWidth * m_nHeight * 3; 
 
@@ -107,7 +107,7 @@ cEncode::~cEncode(void)
 {
     ReleaseBuffers();
     if(m_pFrameSizes) {
-      delete m_pFrameSizes;
+      delete[] m_pFrameSizes;
       m_pFrameSizes = NULL;
     }
 }
@@ -301,82 +301,98 @@ bool cEncode::EncodeFrames(AVCodecContext *context, AVFrame *frame)
         return false;
     }
 
-    unsigned int i;
     m_nMPEGSize = 0;
+    memset(m_pFrameSizes, 0, sizeof(*m_pFrameSizes) * m_nNumberOfFramesToEncode);
 #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(58,33,100)
-    AVPacket outpkt[1];
-    av_init_packet(outpkt);
+    AVPacket packet;
+    av_init_packet(&packet);
+    packet.data = NULL;
+    packet.size = 0;
+    AVPacket *outpkt = &packet;
 #else
-    AVPacket * outpkt;
-    outpkt = av_packet_alloc();
+    AVPacket *outpkt = av_packet_alloc();
+    if (!outpkt)
+        return false;
+#endif
 
     frame->format = context->pix_fmt;
-    frame->width  = context->width;
+    frame->width = context->width;
     frame->height = context->height;
-#endif
-    // Encode m_nNumberOfFramesToEncode number of frames
-    for(i=0; (i < m_nNumberOfFramesToEncode) && (m_nMPEGSize < m_nMaxMPEGSize); ++i)
-    {
 
-        int err = avcodec_send_frame(context, frame);
-        if(err < 0 && err != AVERROR(EAGAIN) && err != AVERROR_EOF) {
-            esyslog("imageplugin: failed send encoding frame %d at %d %d/%d err %d\n",
-                   i,
-                   frame ? (int) frame->pts : -1,
-                   context->time_base.num,
-                   context->time_base.den, err);
-            av_packet_unref(outpkt);
-            return false;
+    unsigned int framesSent = 0;
+    unsigned int packetsReceived = 0;
+    bool flushed = false;
+    bool failed = false;
+
+    while (packetsReceived < m_nNumberOfFramesToEncode) {
+        int sent = 0;
+        if (framesSent < m_nNumberOfFramesToEncode) {
+            frame->pts = framesSent;
+            sent = avcodec_send_frame(context, frame);
+            if (sent == 0)
+                ++framesSent;
+            else if (sent != AVERROR(EAGAIN)) {
+                esyslog("imageplugin: failed to send encoding frame: %d", sent);
+                failed = true;
+                break;
+            }
+        } else if (!flushed) {
+            sent = avcodec_send_frame(context, NULL);
+            if (sent == 0 || sent == AVERROR_EOF)
+                flushed = true;
+            else if (sent != AVERROR(EAGAIN)) {
+                esyslog("imageplugin: failed to flush encoder: %d", sent);
+                failed = true;
+                break;
+            }
         }
-        outpkt->data = ( m_pMPEG + m_nMPEGSize);
-        outpkt->size =  m_nMaxMPEGSize - m_nMPEGSize;
 
-        err = avcodec_receive_packet(context, outpkt);
-        if (err == AVERROR(EAGAIN)) { // No more packets for now.
-            if (frame == NULL) {
-                esyslog("imageplugin: sent flush frame %d, got EAGAIN.\n", i);
+        int err = avcodec_receive_packet(context, outpkt);
+        if (err == AVERROR(EAGAIN)) {
+            if (sent == AVERROR(EAGAIN) || flushed) {
+                esyslog("imageplugin: encoder made no progress");
+                failed = true;
+                break;
             }
             continue;
         }
-        else if (err == AVERROR_EOF) { // No more packets, ever.
-            if (frame != NULL) {
-                esyslog("imageplugin: sent image frame %d, got EOF.\n", i);
-            }
-            continue;
-        }
-        else if(err < 0) {
-            esyslog("imageplugin: failed receive encoded frame %d at %d %d/%d\n",
-                   i,
-                   frame ? (int) frame->pts : -1,
-                   context->time_base.num,
-                   context->time_base.den);
+        if (err == AVERROR_EOF)
+            break;
+        if (err < 0) {
+            esyslog("imageplugin: failed to receive encoded frame: %d", err);
+            failed = true;
             break;
         }
 
-        memcpy(m_pMPEG + m_nMPEGSize,outpkt->data,outpkt->size);
+        if (outpkt->size <= 0 || !outpkt->data ||
+            (unsigned int)outpkt->size > m_nMaxMPEGSize - m_nMPEGSize) {
+            esyslog("imageplugin: invalid or oversized MPEG packet");
+            failed = true;
+            break;
+        }
 
+        memcpy(m_pMPEG + m_nMPEGSize, outpkt->data, outpkt->size);
         m_nMPEGSize += outpkt->size;
-        *(m_pFrameSizes + i) = outpkt->size;
+        m_pFrameSizes[packetsReceived++] = outpkt->size;
+        av_packet_unref(outpkt);
     }
+
     av_packet_unref(outpkt);
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(58,33,100)
     av_packet_free(&outpkt);
 #endif
-    // Add four bytes MPEG end sequence
 
-    if (m_nMPEGSize == 0) return false;
+    if (failed || !packetsReceived || packetsReceived != m_nNumberOfFramesToEncode)
+        return false;
 
-    if ((m_nMaxMPEGSize - m_nMPEGSize) >= 4)
-    {
-         memcpy(m_pMPEG + m_nMPEGSize,"\0x00\0x00\0x01\0xb7",4);
-         m_nMPEGSize += 4;
-         *(m_pFrameSizes + i - 1) += 4;
-    }
-    else
-    { 
-        esyslog("imageplugin: Failed to add MPEG end sequence, insufficient memory.\n");
+    // Append the MPEG sequence end code to the last actual packet.
+    if (m_nMaxMPEGSize - m_nMPEGSize < 4) {
+        esyslog("imageplugin: failed to add MPEG end sequence, insufficient memory.");
         return false;
     }
+    memcpy(m_pMPEG + m_nMPEGSize, "\x00\x00\x01\xb7", 4);
+    m_nMPEGSize += 4;
+    m_pFrameSizes[packetsReceived - 1] += 4;
 
 #ifdef TESTCODE
     // Dump generate date to file
