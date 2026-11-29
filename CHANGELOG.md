@@ -9,7 +9,7 @@ Unreleased work stays in the existing development branch and is not a release.
 
 ## [Unreleased]
 
-No additional changes since the release-candidate version update.
+No additional runtime changes beyond the candidate documented below.
 
 ## [0.7.0-rc1] — 2026-11-25 (candidate only, not tagged or published)
 
@@ -20,6 +20,12 @@ No additional changes since the release-candidate version update.
 - Skindesigner XML grid reference template, plus a native grid fallback.
 - Automated source-contract tests and an Ubuntu native-build CI workflow.
 - One canonical `VERSION` file and refreshed Debian/Ubuntu packaging.
+- Native VDR in-process services for other plugins (including SuiteOSD):
+  `ImageNext-Browse-v1.0` lists configured sources and folders,
+  `ImageNext-Thumbnail-v1.0` returns cached ARGB thumbnails asynchronously,
+  and `ImageNext-Play-v1.0` starts the existing photo player with optional
+  slideshow autoplay. See [the service contract](docs/suiteosd-service.md).
+  The historical `Image-ShowImage-v1.0` service remains supported.
 
 ### Changed
 - Corrected Skindesigner normalized grid positions and plugin API version.
@@ -28,9 +34,30 @@ No additional changes since the release-candidate version update.
 - Improved rotation and mirroring of photographs based on EXIF metadata.
 - Avoided writing generated thumbnails into original photograph directories.
 - Removed the implicit filesystem-root photo source.
+- Made Skindesigner optional at build time; register its view when available
+  and fall back to the native C++ grid if the active skin lacks the view.
+- Bound the thumbnail LRU cache to 64 MiB and discard stale decode results.
+- Confined the new VDR service paths to configured source roots, rejecting
+  traversal and escaping symlinks; no automatic mounting or cover generation
+  through the service.
+
+### Fixed
+- Avoided applying EXIF camera rotation twice during photo playback.
+- Kept slideshow status in the picture OSD to avoid competing replay OSDs.
+- Preserved Back/Stop handling during image decoding and cleared the control
+  player using the VDR 2.6-compatible interface when stopping playback.
+- Avoided repeated true-color OSD allocation attempts after output failure.
+
+### Input and scope
+- Native VDR OSD, operated using VDR key events and the remote control.
+  Skindesigner supplies an optional native skin view, not a touch interface.
+- No native touchscreen gestures, browser carousel, Media Home, HTTP API or
+  VDR-Suite Image Addon features are claimed by this plugin changelog.
 
 ### Verification
-- Ubuntu 24.04 native build and Debian package content checks passed CI.
+- [Candidate CI #99](https://github.com/hotzenplotz5/vdr-plugin-image-nex/actions/runs/45956632175)
+  passed all three jobs at source commit `96cdf0b82351db290562fb30f8706593d9a6308d`.
+  Ubuntu 24.04 native build and Debian package content checks passed.
 - The official VDR 2.8.4 release-source build passed CI, both without
   Skindesigner and with the Skindesigner API compiled against VDR 2.8.4.
 - Runtime output on a real VDR is not yet verified. This candidate exists
