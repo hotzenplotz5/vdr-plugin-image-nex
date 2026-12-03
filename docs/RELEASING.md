@@ -1,8 +1,6 @@
 # VDR image_next — release procedure
 
-The plugin is developed on a single feature branch until accepted. Do not
-create extra release branches, merge to `master`, tag or publish a package
-before required CI evidence and approval.
+The 0.7.0-rc1 modernization was fast-forwarded to `master` at the maintainer's explicit request, after all three CI jobs passed on ab2af716995fdbd862769403c7b239aecef136e4. Use `master` as the maintained source for experimental Launchpad daily builds. Stable 0.7.0 release and tagging still require the device acceptance below.
 
 ## Single version source
 
@@ -43,4 +41,4 @@ VERSION and debian/changelog currently describe 0.7.0-rc1. Confirm the CI
 build on this exact candidate commit and verify the compiled VDR Version()
 against VERSION. Obtain user approval and device validation before creating
 a Git tag or publishing a package. Repeat acceptance checks for final
-0.7.0. This repository's current PR is a draft.
+0.7.0. Daily development packages are distinct from a stable release.

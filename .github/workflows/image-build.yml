@@ -3,6 +3,7 @@ name: Image plugin builds, Debian package and source contracts
 on:
   push:
     branches:
+      - master
       - fix/skindesigner-grid-20261125
   pull_request:
   workflow_dispatch:
