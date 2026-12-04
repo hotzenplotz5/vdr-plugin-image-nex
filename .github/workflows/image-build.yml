@@ -73,6 +73,7 @@ jobs:
           dpkg-query -W -f='${Provides}\n' vdr | grep -Fw 'vdr-abi-2.8.4-0yavdr'
       - uses: actions/checkout@v4
       - name: Build, inspect and load exact-ABI package
+        shell: bash
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
