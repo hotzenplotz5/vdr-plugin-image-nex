@@ -47,6 +47,63 @@ jobs:
           dpkg-deb --contents "$deb" | grep -F 'libvdr-image_next.so.'
           dpkg-deb --contents "$deb" | grep -F 'plug-image_next-grid.xml'
 
+
+  resolute-seahawk-284-package:
+    name: Resolute VDR 2.8.4 ABI Debian package (non-gating)
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    continue-on-error: true
+    steps:
+      - name: Install matching VDR and vdr-dev 2.8.4 in disposable container
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gnupg software-properties-common
+          add-apt-repository -y ppa:seahawk1986-hotmail/vdr-2.8.4
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            vdr=2.8.4-0yavdr1~resolute vdr-dev=2.8.4-0yavdr1~resolute \
+            build-essential pkg-config gettext debhelper dpkg-dev python3 \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libexif-dev
+          test "$(pkg-config --modversion vdr)" = '2.8.4'
+          test "$(pkg-config --variable=apiversion vdr)" = '14'
+          dpkg-query -W -f='${Provides}\n' vdr | grep -Fw 'vdr-abi-2.8.4-0yavdr'
+      - uses: actions/checkout@v4
+      - name: Build, inspect and load exact-ABI package
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          build_parent=$(mktemp -d)
+          mkdir -p "$build_parent/source"
+          tar -C "$GITHUB_WORKSPACE" -cf - . | tar -C "$build_parent/source" -xf -
+          useradd --create-home ci-builder
+          chown -R ci-builder:ci-builder "$build_parent"
+          runuser -u ci-builder -- bash -c 'cd "$1/source" && dpkg-buildpackage --build=binary --no-sign' _ "$build_parent"
+          shopt -s nullglob
+          debs=("$build_parent"/vdr-plugin-image-next_*.deb)
+          test "${#debs[@]}" -eq 1
+          package="${debs[0]}"
+          dpkg-deb --field "$package" Package Version Architecture Depends
+          dpkg-deb --field "$package" Depends | grep -Fw 'vdr-abi-2.8.4-0yavdr'
+          dpkg-deb --contents "$package" | grep -F 'libvdr-image_next.so.14'
+          apt-get install -y --no-install-recommends "$package"
+          vdr -L /usr/lib/vdr/plugins -P image_next --version
+          test "$(dpkg-query -W -f='${Version}' vdr)" = '2.8.4-0yavdr1~resolute'
+          echo 'IMAGE_NEXT_RESOLUTE_VDR_284_ABI_PACKAGE=PASS'
+          mkdir -p package-artifacts
+          cp -- "$package" package-artifacts/
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: image-next-resolute-vdr-284-${{ github.sha }}
+          path: package-artifacts/
+          retention-days: 7
+
   vdr-2-8-4:
     runs-on: ubuntu-24.04
     steps:
