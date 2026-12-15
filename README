@@ -13,7 +13,9 @@ Requirements
 - VDR development headers and pkg-config (tested compilation with VDR 2.8.x
   still needs to be verified on the target distribution)
 - FFmpeg development libraries: libavcodec, libavformat, libswscale, libavutil
-- libheif >= 1.15 and an available HEVC decoder (libheif-plugin-libde265 on Ubuntu)
+- Optional for source builds: libheif >= 1.15 and an available HEVC decoder
+  (libheif-plugin-libde265 on Ubuntu). The Debian package builds with HEIF support.
+  Without libheif, existing non-HEIF formats remain available.
 - Optional: libexif for metadata and fast JPEG thumbnail extraction
 - Optional: libskindesignerapi development package for Skindesigner mode
 

@@ -85,9 +85,15 @@ int main(int argc, char **argv) {
         flags = shlex.split(subprocess.check_output(
             ["pkg-config", "--cflags", "--libs", "libheif", "libavutil"], text=True))
         exe = root / "probe"
-        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra",
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-DHAVE_LIBHEIF",
                         "-I", str(ROOT), str(probe), str(ROOT / "heif-image.c"),
                         "-o", str(exe), *flags], check=True, timeout=60)
+        no_heif = root / "probe-no-heif"
+        avutil = shlex.split(subprocess.check_output(
+            ["pkg-config", "--cflags", "--libs", "libavutil"], text=True))
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra",
+                        "-I", str(ROOT), str(probe), str(ROOT / "heif-image.c"),
+                        "-o", str(no_heif), *avutil], check=True, timeout=60)
         for color in ("red", "blue"):
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                             f"color={color}:size=64x64", "-frames:v", "1",
@@ -101,6 +107,7 @@ int main(int argc, char **argv) {
             ("rotated.heif", True, True, 64, 128)):
             path = root / filename
             path.write_bytes(photo(root/"red.mp4", root/"blue.mp4", rotate, grid))
+            assert subprocess.run([str(no_heif), str(path)], timeout=10).returncode == 2
             result = subprocess.check_output([str(exe), str(path)], timeout=15)
             size, rgb = result.split(b"\n", 1)
             assert size == f"{width} {height}".encode(), size

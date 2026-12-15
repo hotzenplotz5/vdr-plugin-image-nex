@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "heif-image.h"
+#include <cstring>
+#include <strings.h>
+#ifdef HAVE_LIBHEIF
 #include <libheif/heif.h>
 #include <cstdint>
-#include <cstring>
 #include <memory>
-#include <strings.h>
 
 namespace {
 constexpr int kMaxSide = 16384;
@@ -20,6 +21,7 @@ struct HeifLibrary {
     ~HeifLibrary() { if (ready) heif_deinit(); }
 };
 }
+#endif
 
 bool IsHeifImage(const char *path)
 {
@@ -29,6 +31,7 @@ bool IsHeifImage(const char *path)
 
 AVFrame *DecodeHeifImage(const char *path)
 {
+#ifdef HAVE_LIBHEIF
     if (!IsHeifImage(path))
         return nullptr;
     static const HeifLibrary library;
@@ -81,4 +84,8 @@ AVFrame *DecodeHeifImage(const char *path)
         std::memcpy(frame->data[0] + std::size_t(y) * frame->linesize[0],
                     rgb + std::size_t(y) * pitch, std::size_t(w) * 3);
     return frame;
+#else
+    (void)path;
+    return nullptr;
+#endif
 }

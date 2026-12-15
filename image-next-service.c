@@ -112,7 +112,11 @@ bool IsPhoto(const std::string &relative)
         return static_cast<char>(std::tolower(c));
     });
     static const char *valid[] = {".jpg", ".jpeg", ".jif", ".jiff",
-        ".tif", ".tiff", ".gif", ".bmp", ".png", ".pnm", ".mps", ".webp", ".heic", ".heif"};
+        ".tif", ".tiff", ".gif", ".bmp", ".png", ".pnm", ".mps", ".webp"
+#ifdef HAVE_LIBHEIF
+        , ".heic", ".heif"
+#endif
+    };
     for (const char *candidate : valid)
         if (ext == candidate) return true;
     return false;

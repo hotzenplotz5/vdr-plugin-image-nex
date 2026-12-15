@@ -101,8 +101,16 @@ CXXFLAGS += $(shell pkg-config --cflags libavcodec)
 LIBS += $(shell pkg-config --libs libswscale)
 CXXFLAGS += $(shell pkg-config --cflags libswscale)
 
-LIBS += $(shell pkg-config --libs libheif libavutil)
-CXXFLAGS += $(shell pkg-config --cflags libheif libavutil)
+LIBS += $(shell pkg-config --libs libavutil)
+CXXFLAGS += $(shell pkg-config --cflags libavutil)
+
+# HEIF is optional for non-Debian source builds (e.g. distributions without
+# the development library). The Debian package has an explicit Build-Depends.
+ifneq ($(shell pkg-config --exists 'libheif >= 1.15' && echo yes),)
+  DEFINES += -DHAVE_LIBHEIF
+  LIBS += $(shell pkg-config --libs libheif)
+  CXXFLAGS += $(shell pkg-config --cflags libheif)
+endif
 
 # Skindesigner integration is optional. WITH_SKINDESIGNER=0 forces a native-only build.
 WITH_SKINDESIGNER ?= auto
