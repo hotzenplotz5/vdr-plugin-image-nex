@@ -73,11 +73,35 @@ def run():
         probe = root / "probe.cxx"
         probe.write_text(r'''
 #include "heif-image.h"
+#ifdef HAVE_LIBHEIF
+#include "photo-color.h"
+#include <libswscale/swscale.h>
+#include <vector>
+#endif
 #include <cstdio>
+#include <cstdlib>
 int main(int argc, char **argv) {
-    if (argc != 2 || !IsHeifImage(argv[1])) return 1;
+    if ((argc != 2 && argc != 3) || !IsHeifImage(argv[1])) return 1;
     AVFrame *f = DecodeHeifImage(argv[1]);
     if (!f) return 2;
+#ifdef HAVE_LIBHEIF
+    if (argc == 3) {
+        const auto profile = PhotoSdrProfileFor(f);
+        const int expected = std::atoi(argv[2]);
+        if (!profile.enabled || profile.primaries != AVCOL_PRI_BT2020 ||
+            int(profile.transfer) != expected) { av_frame_free(&f); return 3; }
+        std::vector<uint8_t> rgb(f->width*f->height*3);
+        if (!ScaleTaggedPhoto(profile,static_cast<AVPixelFormat>(f->format),
+                              f->data[0],f->linesize[0],f->width,f->height,
+                              rgb.data(),f->width*3,f->width,f->height,false,SWS_BICUBIC)) {
+            av_frame_free(&f); return 4;
+        }
+        std::printf("%d %d 3\n",f->width,f->height);
+        std::fwrite(rgb.data(),1,rgb.size(),stdout);
+        av_frame_free(&f);
+        return 0;
+    }
+#endif
     const int bytes = f->format == AV_PIX_FMT_RGB48LE ? 6 : 3;
     std::printf("%d %d %d\n", f->width, f->height, bytes);
     for (int y = 0; y < f->height; ++y)
@@ -87,11 +111,11 @@ int main(int argc, char **argv) {
 }
 ''')
         flags = shlex.split(subprocess.check_output(
-            ["pkg-config", "--cflags", "--libs", "libheif", "libavutil"], text=True))
+            ["pkg-config", "--cflags", "--libs", "libheif", "libavutil", "libswscale"], text=True))
         exe = root / "probe"
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-DHAVE_LIBHEIF",
                         "-I", str(ROOT), str(probe), str(ROOT / "heif-image.c"),
-                        "-o", str(exe), *flags], check=True, timeout=60)
+                        str(ROOT / "photo-color.c"), "-o", str(exe), *flags], check=True, timeout=60)
         no_heif = root / "probe-no-heif"
         avutil = shlex.split(subprocess.check_output(
             ["pkg-config", "--cflags", "--libs", "libavutil"], text=True))
@@ -189,6 +213,30 @@ int main(int argc, char **argv) {
                     dx, dy = (y, 127-x) if rotated else (x, y)
                     assert abs(samples[3*(dy*w+dx)] - expected) < 512
         print("IMAGE_NEXT_AVIF_10BIT_PRIMARY_GRID=PASS")
+        # Real tagged AVIF sources: carry decoder NCLX into the shared
+        # thumbnail/full-picture SDR transform, not just synthetic frames.
+        bars = root / "hdr-bars.yuv"
+        levels = [64, 160, 280, 400, 520, 640, 780, 940]
+        bars.write_bytes(struct.pack("<" + "H" * (64*64+2*32*32),
+                        *([levels[x//8] for y in range(64) for x in range(64)] +
+                          [512]*(2*32*32))))
+        for transfer, code in (("smpte2084", 16), ("arib-std-b67", 18)):
+            hdr = root / (transfer + ".avif")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo",
+                            "-pixel_format", "yuv420p10le", "-video_size", "64x64",
+                            "-i", str(bars), "-frames:v", "1", "-c:v", "libaom-av1",
+                            "-still-picture", "1", "-crf", "0", "-b:v", "0",
+                            "-cpu-used", "8", "-threads", "1", "-color_range", "tv",
+                            "-colorspace", "bt2020nc", "-color_primaries", "bt2020",
+                            "-color_trc", transfer, str(hdr)], check=True, timeout=45)
+            result = subprocess.check_output([str(exe), str(hdr), str(code)], timeout=15)
+            size, rgb = result.split(b"\n", 1)
+            assert size == b"64 64 3" and len(rgb) == 64*64*3
+            samples = [rgb[3*(32*64+8*i+4)] for i in range(8)]
+            assert samples == sorted(samples) and len(set(samples)) >= 7, samples
+            assert samples[-1] >= 245 and samples[0] <= 5, samples
+        print("IMAGE_NEXT_AVIF_NCLX_SDR=PASS")
+
         bad = root / "bad.heic"
         bad.write_bytes(b"invalid")
         result = subprocess.run([str(exe), str(bad)], capture_output=True, timeout=10)
