@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
         # Lossless 10-bit AV1 still, with a luma ramp that exercises the
         # low two bits. A reduction to RGB24 would lose this precision.
         ramp = root / "ramp.yuv"
-        luma = [64 + 14*x for y in range(64) for x in range(64)]
+        luma = [64 + (y*64+x) % 877 for y in range(64) for x in range(64)]
         ramp.write_bytes(struct.pack("<" + "H" * (64*64+2*32*32),
                                     *(luma + [512]*(2*32*32))))
         ten = root / "ten.avif"
@@ -156,6 +156,7 @@ int main(int argc, char **argv) {
                         "-cpu-used", "8", "-threads", "1", "-color_range", "tv",
                         "-colorspace", "bt709", "-color_primaries", "bt709",
                         "-color_trc", "bt709", str(ten)], check=True, timeout=45)
+        reference = None
         for name, grid, rotated, w, h in (
             ("ten.avif", False, False, 64, 64),
             ("ten-grid.avif", True, False, 128, 64),
@@ -170,7 +171,15 @@ int main(int argc, char **argv) {
             samples = struct.unpack("<" + "H" * (w*h*3), pixels)
             assert max(samples) > 50000, max(samples)
             assert min(samples) < 5000, min(samples)
-            assert any(value % 257 != 0 for value in samples), "8-bit expanded to 16"
+            assert len(set(samples[::3])) > 256, "lost original 10-bit gradations"
+            if not grid:
+                reference = samples
+            else:
+                for x, y in ((5, 5), (35, 18), (60, 53)):
+                    expected = reference[3*(y*64+x)]
+                    # irot=1 rotates counter-clockwise; both tiles are identical.
+                    dx, dy = (y, 127-x) if rotated else (x, y)
+                    assert abs(samples[3*(dy*w+dx)] - expected) < 512
         print("IMAGE_NEXT_AVIF_10BIT_PRIMARY_GRID=PASS")
         bad = root / "bad.heic"
         bad.write_bytes(b"invalid")

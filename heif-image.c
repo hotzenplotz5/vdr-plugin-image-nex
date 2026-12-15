@@ -92,10 +92,12 @@ AVFrame *DecodeHeifImage(const char *path)
     std::unique_ptr<heif_color_profile_nclx, decltype(&heif_nclx_color_profile_free)>
         profile(rawProfile, heif_nclx_color_profile_free);
     if (profileResult.code == heif_error_Ok && profile) {
-        if (profile->color_primaries > 0 && profile->color_primaries < AVCOL_PRI_NB)
-            frame->color_primaries = static_cast<AVColorPrimaries>(profile->color_primaries);
-        if (profile->transfer_characteristics > 0 && profile->transfer_characteristics < AVCOL_TRC_NB)
-            frame->color_trc = static_cast<AVColorTransferCharacteristic>(profile->transfer_characteristics);
+        const int primaries = static_cast<int>(profile->color_primaries);
+        const int transfer = static_cast<int>(profile->transfer_characteristics);
+        if (primaries > 0 && primaries < AVCOL_PRI_NB)
+            frame->color_primaries = static_cast<AVColorPrimaries>(primaries);
+        if (transfer > 0 && transfer < AVCOL_TRC_NB)
+            frame->color_trc = static_cast<AVColorTransferCharacteristic>(transfer);
     }
     if (av_frame_get_buffer(frame, 32) < 0) {
         av_frame_free(&frame);

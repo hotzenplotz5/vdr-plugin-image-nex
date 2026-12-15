@@ -351,10 +351,10 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             crop_h = pShell->nTargetHeight / pShell->nZoomFactor;
 
             // Ensure crop dimensions don't exceed original image dimensions
-            if (crop_x < 0) crop_x = 0;
-            if (crop_y < 0) crop_y = 0;
-            if (crop_x + crop_w > rot_w) crop_w = rot_w - crop_x;
-            if (crop_y + crop_h > rot_h) crop_h = rot_h - crop_y;
+            crop_x = std::max(0, std::min(crop_x, rot_w - 1));
+            crop_y = std::max(0, std::min(crop_y, rot_h - 1));
+            crop_w = std::min(crop_w, rot_w - crop_x);
+            crop_h = std::min(crop_h, rot_h - crop_y);
             if (crop_w <= 0) crop_w = 1; // Avoid zero dimension
             if (crop_h <= 0) crop_h = 1; // Avoid zero dimension
         }
@@ -411,40 +411,43 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
         const AVPixelFormat workingFormat = frame->format == AV_PIX_FMT_RGB48LE
             ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_RGB24;
         const int pixelBytes = workingFormat == AV_PIX_FMT_RGB48LE ? 6 : 3;
-        AVFrame *rgb_frame = av_frame_alloc();
-        if (!rgb_frame) {
-            av_frame_free(&frame);
-            avcodec_free_context(&codec_ctx);
-            avformat_close_input(&fmt_ctx);
-            return false;
-        }
-        rgb_frame->format = workingFormat;
-        rgb_frame->width = src_w;
-        rgb_frame->height = src_h;
-        if (av_frame_get_buffer(rgb_frame, 0) < 0) {
-            av_frame_free(&rgb_frame);
-            av_frame_free(&frame);
-            avcodec_free_context(&codec_ctx);
-            avformat_close_input(&fmt_ctx);
-            return false;
-        }
-
-        SwsContext *sws_ctx_rgb = sws_getContext(
-            src_w, src_h, (AVPixelFormat)frame->format,
-            src_w, src_h, workingFormat,
-            SWS_BILINEAR, nullptr, nullptr, nullptr
-        );
-
-        if (sws_ctx_rgb) {
-            sws_scale(sws_ctx_rgb, frame->data, frame->linesize, 0, src_h, rgb_frame->data, rgb_frame->linesize);
-            sws_freeContext(sws_ctx_rgb);
+        AVFrame *rgb_frame = nullptr;
+        if (frame->format == workingFormat) {
+            // The HEIF adapter already owns correctly packed full-range RGB.
+            // Transfer its reference instead of allocating another full image.
+            rgb_frame = frame;
+            frame = nullptr;
         } else {
-            esyslog("imageplugin: failed to initialize SWS RGB context");
-            av_frame_free(&rgb_frame);
+            rgb_frame = av_frame_alloc();
+            if (rgb_frame) {
+                rgb_frame->format = workingFormat;
+                rgb_frame->width = src_w;
+                rgb_frame->height = src_h;
+            }
+            if (!rgb_frame || av_frame_get_buffer(rgb_frame, 0) < 0) {
+                av_frame_free(&rgb_frame);
+                av_frame_free(&frame);
+                avcodec_free_context(&codec_ctx);
+                avformat_close_input(&fmt_ctx);
+                return false;
+            }
+            SwsContext *sws_ctx_rgb = sws_getContext(
+                src_w, src_h, (AVPixelFormat)frame->format,
+                src_w, src_h, workingFormat,
+                SWS_BILINEAR, nullptr, nullptr, nullptr
+            );
+            const int rows = sws_ctx_rgb ?
+                sws_scale(sws_ctx_rgb, frame->data, frame->linesize, 0, src_h,
+                          rgb_frame->data, rgb_frame->linesize) : 0;
+            sws_freeContext(sws_ctx_rgb);
             av_frame_free(&frame);
-            avcodec_free_context(&codec_ctx);
-            avformat_close_input(&fmt_ctx);
-            return false;
+            if (rows != src_h) {
+                esyslog("imageplugin: RGB conversion failed");
+                av_frame_free(&rgb_frame);
+                avcodec_free_context(&codec_ctx);
+                avformat_close_input(&fmt_ctx);
+                return false;
+            }
         }
 
         AVFrame *rot_frame = rgb_frame;
@@ -540,8 +543,16 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             uint8_t *src_slice_ptr[AV_NUM_DATA_POINTERS] = {0};
             src_slice_ptr[0] = rot_frame->data[0] + crop_y * rot_frame->linesize[0] + crop_x * pixelBytes;
 
-            sws_scale(sws_ctx, src_slice_ptr, rot_frame->linesize, 0, crop_h, dest, linesize);
+            const int rows = sws_scale(sws_ctx, src_slice_ptr, rot_frame->linesize,
+                                       0, crop_h, dest, linesize);
             sws_freeContext(sws_ctx);
+            if (rows != scaled_h) {
+                av_frame_free(&rot_frame);
+                av_frame_free(&frame);
+                avcodec_free_context(&codec_ctx);
+                avformat_close_input(&fmt_ctx);
+                return false;
+            }
         } else {
             esyslog("imageplugin: failed to initialize SWS scaling context");
             av_frame_free(&rot_frame);
