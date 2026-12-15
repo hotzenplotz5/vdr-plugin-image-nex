@@ -821,6 +821,11 @@ std::shared_ptr<cImage> cImagePlayer::TakeDirectPicture(bool &native)
 
 bool cImagePlayer::PublishDirectPicture(const cDecodeRequest *request)
 {
+  {
+    cMutexLock lock(&m_Mutex);
+    if (request->generation != m_pictureGeneration || !m_directOutput.load())
+      return true;
+  }
   const int width = m_directWidth.load();
   const int height = m_directHeight.load();
   const int sourceWidth = static_cast<int>(m_StillImage.GetWidth());
@@ -926,6 +931,10 @@ bool cImagePlayer::Worker(bool bDoIt)
         esyslog("imageplugin: direct OSD transfer failed; resuming MPEG-2 output");
         {
           cMutexLock lock(&m_Mutex);
+          // A newer foreground request/mode may have superseded the failed
+          // conversion. Do not disable its output or release its HDR lease.
+          if (pShell->generation != m_pictureGeneration)
+            return bQueueEmpty;
           m_directOutput.store(false);
           ReleaseNativeStillLocked();
         }
