@@ -175,6 +175,16 @@ class ImageGridContractTests(unittest.TestCase):
         self.assertIn("avformat_open_input", source("player-image.c"))
         self.assertIn("avformat_open_input", source("menu-image.c"))
 
+    def test_high_depth_geometry_retains_sample_width(self):
+        player = source("player-image.c")
+        self.assertIn("AV_PIX_FMT_RGB48LE", player)
+        self.assertIn("rot_frame->format = workingFormat", player)
+        self.assertIn("crop_w, crop_h, workingFormat", player)
+        self.assertIn("crop_x * pixelBytes", player)
+        self.assertIn("channel < pixelBytes", player)
+        self.assertIn("scaled_w, scaled_h, AV_PIX_FMT_RGB24", player)
+        self.assertIn("heif_image_get_bits_per_pixel_range", source("heif-image.c"))
+
     def test_build_without_skindesigner_and_version(self):
         makefile = source("Makefile")
         self.assertIn("WITH_SKINDESIGNER ?= auto", makefile)

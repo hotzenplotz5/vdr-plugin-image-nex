@@ -406,9 +406,19 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             return false;
         }
 
-        // Convert to RGB24 full image to safely crop & avoid planar chroma issues
+        // Preserve the HEIF/AVIF high-depth RGB frame through orientation,
+        // crop and scaling. Other existing source paths retain RGB24.
+        const AVPixelFormat workingFormat = frame->format == AV_PIX_FMT_RGB48LE
+            ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_RGB24;
+        const int pixelBytes = workingFormat == AV_PIX_FMT_RGB48LE ? 6 : 3;
         AVFrame *rgb_frame = av_frame_alloc();
-        rgb_frame->format = AV_PIX_FMT_RGB24;
+        if (!rgb_frame) {
+            av_frame_free(&frame);
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            return false;
+        }
+        rgb_frame->format = workingFormat;
         rgb_frame->width = src_w;
         rgb_frame->height = src_h;
         if (av_frame_get_buffer(rgb_frame, 0) < 0) {
@@ -421,7 +431,7 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
 
         SwsContext *sws_ctx_rgb = sws_getContext(
             src_w, src_h, (AVPixelFormat)frame->format,
-            src_w, src_h, AV_PIX_FMT_RGB24,
+            src_w, src_h, workingFormat,
             SWS_BILINEAR, nullptr, nullptr, nullptr
         );
 
@@ -440,7 +450,14 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
         AVFrame *rot_frame = rgb_frame;
         if (pShell->nRotationAngle > 0) {
             rot_frame = av_frame_alloc();
-            rot_frame->format = AV_PIX_FMT_RGB24;
+            if (!rot_frame) {
+                av_frame_free(&rgb_frame);
+                av_frame_free(&frame);
+                avcodec_free_context(&codec_ctx);
+                avformat_close_input(&fmt_ctx);
+                return false;
+            }
+            rot_frame->format = workingFormat;
             rot_frame->width = rot_w;
             rot_frame->height = rot_h;
             if (av_frame_get_buffer(rot_frame, 0) == 0) {
@@ -454,7 +471,7 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
                         uint8_t *src_row = src_data + y * src_linesize;
                         int dst_x = src_h - 1 - y;
                         for (int x = 0; x < src_w; x++) {
-                            memcpy(dst_data + x * dst_linesize + dst_x * 3, src_row + x * 3, 3);
+                            memcpy(dst_data + x * dst_linesize + dst_x * pixelBytes, src_row + x * pixelBytes, pixelBytes);
                         }
                     }
                 } else if (pShell->nRotationAngle == 180) {
@@ -464,7 +481,7 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
                         uint8_t *dst_row = dst_data + dst_y * dst_linesize;
                         for (int x = 0; x < src_w; x++) {
                             int dst_x = src_w - 1 - x;
-                            memcpy(dst_row + dst_x * 3, src_row + x * 3, 3);
+                            memcpy(dst_row + dst_x * pixelBytes, src_row + x * pixelBytes, pixelBytes);
                         }
                     }
                 } else if (pShell->nRotationAngle == 270) {
@@ -473,7 +490,7 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
                         int dst_x = y;
                         for (int x = 0; x < src_w; x++) {
                             int dst_y = src_w - 1 - x;
-                            memcpy(dst_data + dst_y * dst_linesize + dst_x * 3, src_row + x * 3, 3);
+                            memcpy(dst_data + dst_y * dst_linesize + dst_x * pixelBytes, src_row + x * pixelBytes, pixelBytes);
                         }
                     }
                 }
@@ -494,9 +511,9 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             for (int y = 0; y < rot_frame->height; ++y) {
                 uint8_t *row = rot_frame->data[0] + y * rot_frame->linesize[0];
                 for (int x = 0; x < rot_frame->width / 2; ++x) {
-                    uint8_t *a = row + x * 3;
-                    uint8_t *b = row + (rot_frame->width - 1 - x) * 3;
-                    for (int channel = 0; channel < 3; ++channel)
+                    uint8_t *a = row + x * pixelBytes;
+                    uint8_t *b = row + (rot_frame->width - 1 - x) * pixelBytes;
+                    for (int channel = 0; channel < pixelBytes; ++channel)
                         std::swap(a[channel], b[channel]);
                 }
             }
@@ -504,13 +521,13 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             for (int y = 0; y < rot_frame->height / 2; ++y) {
                 uint8_t *a = rot_frame->data[0] + y * rot_frame->linesize[0];
                 uint8_t *b = rot_frame->data[0] + (rot_frame->height - 1 - y) * rot_frame->linesize[0];
-                for (int x = 0; x < rot_frame->width * 3; ++x)
+                for (int x = 0; x < rot_frame->width * pixelBytes; ++x)
                     std::swap(a[x], b[x]);
             }
         }
 
         SwsContext *sws_ctx = sws_getContext(
-            crop_w, crop_h, AV_PIX_FMT_RGB24,
+            crop_w, crop_h, workingFormat,
             scaled_w, scaled_h, AV_PIX_FMT_RGB24,
             SWS_BICUBIC, nullptr, nullptr, nullptr
         );
@@ -521,7 +538,7 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
 
             // Perform scaling and cropping
             uint8_t *src_slice_ptr[AV_NUM_DATA_POINTERS] = {0};
-            src_slice_ptr[0] = rot_frame->data[0] + crop_y * rot_frame->linesize[0] + crop_x * 3;
+            src_slice_ptr[0] = rot_frame->data[0] + crop_y * rot_frame->linesize[0] + crop_x * pixelBytes;
 
             sws_scale(sws_ctx, src_slice_ptr, rot_frame->linesize, 0, crop_h, dest, linesize);
             sws_freeContext(sws_ctx);

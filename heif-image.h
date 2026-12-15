@@ -5,7 +5,8 @@ extern "C" {
 #include <libavutil/frame.h>
 }
 // Primary-image decode including grid and container transforms.
-// Caller owns the RGB24 frame. This is the existing SDR path, not HDR.
+// Caller owns RGB24 (8-bit) or full-range RGB48LE (>8-bit), with NCLX
+// primaries/transfer when present. This alone is not HDR output or tone mapping.
 bool IsHeifImage(const char *path);
 AVFrame *DecodeHeifImage(const char *path);
 #endif

@@ -39,8 +39,10 @@ playback or establish HDR/HEIF support.
 
 HEIC/HEIF and AVIF still photos use libheif's primary-image decoder (including tiled
 images and container rotation/mirroring) in both existing worker paths.
-The current native OSD/MPEG-2 presentation remains RGB24/SDR; accurate HDR,
-ICC/PQ/HLG colour conversion and high-bit-depth output remain separate work.
+HEIF/AVIF sources above eight bits retain full-range RGB48 through native
+rotation, crop and scaling. The existing final OSD/MPEG-2 canvas still uses
+RGB24/SDR; correct ICC/PQ/HLG conversion and high-bit-depth output remain
+separate work. NCLX primaries and transfer are retained at decode.
 Add *.heic *.heif *.avif to an existing explicit source filter to include these files.
 
 A missing or empty imagesources.conf will not expose the filesystem root.

@@ -27,7 +27,7 @@ def mp4_payload(path, kind):
     size = int.from_bytes(raw[marker-4:marker], "big")
     return raw[marker+4:marker-4+size]
 
-def photo(red, blue, rotated, grid, avif=False):
+def photo(red, blue, rotated, grid, avif=False, depth=8):
     codec = b"av01" if avif else b"hvc1"
     config = b"av1C" if avif else b"hvcC"
     brand = b"avif" if avif else b"heic"
@@ -38,7 +38,7 @@ def photo(red, blue, rotated, grid, avif=False):
     primary = 3 if grid else 1
     props = [atom(config, mp4_payload(red, config)),
              full(b"ispe", u32(64)+u32(64)),
-             full(b"pixi", bytes((3, 8, 8, 8)))]
+             full(b"pixi", bytes((3, depth, depth, depth)))]
     if grid:
         props.append(full(b"ispe", u32(128)+u32(64)))
     if rotated:
@@ -78,9 +78,10 @@ int main(int argc, char **argv) {
     if (argc != 2 || !IsHeifImage(argv[1])) return 1;
     AVFrame *f = DecodeHeifImage(argv[1]);
     if (!f) return 2;
-    std::printf("%d %d\n", f->width, f->height);
+    const int bytes = f->format == AV_PIX_FMT_RGB48LE ? 6 : 3;
+    std::printf("%d %d %d\n", f->width, f->height, bytes);
     for (int y = 0; y < f->height; ++y)
-        std::fwrite(f->data[0] + y * f->linesize[0], 3, f->width, stdout);
+        std::fwrite(f->data[0] + y * f->linesize[0], bytes, f->width, stdout);
     av_frame_free(&f);
     return 0;
 }
@@ -126,7 +127,7 @@ int main(int argc, char **argv) {
             assert subprocess.run([str(no_heif), str(path)], timeout=10).returncode == 2
             result = subprocess.check_output([str(exe), str(path)], timeout=15)
             size, rgb = result.split(b"\n", 1)
-            assert size == f"{width} {height}".encode(), size
+            assert size == f"{width} {height} 3".encode(), size
             assert len(rgb) == width*height*3
             def pixel(x, y):
                 index = 3*(y*width+x)
@@ -141,6 +142,36 @@ int main(int argc, char **argv) {
                 assert red(pixel(20, 30)) and blue(pixel(100, 30))
             else:
                 assert red(pixel(30, 30))
+        # Lossless 10-bit AV1 still, with a luma ramp that exercises the
+        # low two bits. A reduction to RGB24 would lose this precision.
+        ramp = root / "ramp.yuv"
+        luma = [64 + 14*x for y in range(64) for x in range(64)]
+        ramp.write_bytes(struct.pack("<" + "H" * (64*64+2*32*32),
+                                    *(luma + [512]*(2*32*32))))
+        ten = root / "ten.avif"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo",
+                        "-pixel_format", "yuv420p10le", "-video_size", "64x64",
+                        "-i", str(ramp), "-frames:v", "1", "-c:v", "libaom-av1",
+                        "-still-picture", "1", "-crf", "0", "-b:v", "0",
+                        "-cpu-used", "8", "-threads", "1", "-color_range", "tv",
+                        "-colorspace", "bt709", "-color_primaries", "bt709",
+                        "-color_trc", "bt709", str(ten)], check=True, timeout=45)
+        for name, grid, rotated, w, h in (
+            ("ten.avif", False, False, 64, 64),
+            ("ten-grid.avif", True, False, 128, 64),
+            ("ten-rotated.avif", True, True, 64, 128)):
+            p = root / name
+            if grid:
+                p.write_bytes(photo(ten, ten, rotated, grid, True, 10))
+            out = subprocess.check_output([str(exe), str(p)], timeout=15)
+            size, pixels = out.split(b"\n", 1)
+            assert size == f"{w} {h} 6".encode(), size
+            assert len(pixels) == w*h*6
+            samples = struct.unpack("<" + "H" * (w*h*3), pixels)
+            assert max(samples) > 50000, max(samples)
+            assert min(samples) < 5000, min(samples)
+            assert any(value % 257 != 0 for value in samples), "8-bit expanded to 16"
+        print("IMAGE_NEXT_AVIF_10BIT_PRIMARY_GRID=PASS")
         bad = root / "bad.heic"
         bad.write_bytes(b"invalid")
         result = subprocess.run([str(exe), str(bad)], capture_output=True, timeout=10)

@@ -5,6 +5,7 @@
 #ifdef HAVE_LIBHEIF
 #include <libheif/heif.h>
 #include <cstdint>
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -53,9 +54,13 @@ AVFrame *DecodeHeifImage(const char *path)
         !FitsImage(heif_image_handle_get_width(handle.get()),
                    heif_image_handle_get_height(handle.get())))
         return nullptr;
+    const int sourceDepth = std::max(heif_image_handle_get_luma_bits_per_pixel(handle.get()),
+                                     heif_image_handle_get_chroma_bits_per_pixel(handle.get()));
+    const bool highDepth = sourceDepth > 8;
     heif_image *decoded = nullptr;
     const auto result = heif_decode_image(handle.get(), &decoded,
-        heif_colorspace_RGB, heif_chroma_interleaved_RGB, nullptr);
+        heif_colorspace_RGB, highDepth ? heif_chroma_interleaved_RRGGBB_LE
+                                      : heif_chroma_interleaved_RGB, nullptr);
     std::unique_ptr<heif_image, decltype(&heif_image_release)>
         image(decoded, heif_image_release);
     if (result.code != heif_error_Ok || !image)
@@ -67,22 +72,53 @@ AVFrame *DecodeHeifImage(const char *path)
     int pitch = 0;
     const uint8_t *rgb = heif_image_get_plane_readonly(image.get(),
         heif_channel_interleaved, &pitch);
-    if (!rgb || pitch < w * 3)
+    const int depth = heif_image_get_bits_per_pixel_range(image.get(), heif_channel_interleaved);
+    const int pixelBytes = highDepth ? 6 : 3;
+    if (!rgb || pitch < w * pixelBytes ||
+        (highDepth ? (depth < 9 || depth > 16) : depth != 8))
         return nullptr;
     AVFrame *frame = av_frame_alloc();
     if (!frame)
         return nullptr;
-    frame->format = AV_PIX_FMT_RGB24;
+    frame->format = highDepth ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_RGB24;
     frame->width = w;
     frame->height = h;
     frame->color_range = AVCOL_RANGE_JPEG;
+    frame->colorspace = AVCOL_SPC_RGB;
+    // NCLX uses the same CICP identifiers as FFmpeg. RGB conversion changes
+    // matrix and range, not the source primaries or transfer function.
+    heif_color_profile_nclx *rawProfile = nullptr;
+    const auto profileResult = heif_image_handle_get_nclx_color_profile(handle.get(), &rawProfile);
+    std::unique_ptr<heif_color_profile_nclx, decltype(&heif_nclx_color_profile_free)>
+        profile(rawProfile, heif_nclx_color_profile_free);
+    if (profileResult.code == heif_error_Ok && profile) {
+        if (profile->color_primaries > 0 && profile->color_primaries < AVCOL_PRI_NB)
+            frame->color_primaries = static_cast<AVColorPrimaries>(profile->color_primaries);
+        if (profile->transfer_characteristics > 0 && profile->transfer_characteristics < AVCOL_TRC_NB)
+            frame->color_trc = static_cast<AVColorTransferCharacteristic>(profile->transfer_characteristics);
+    }
     if (av_frame_get_buffer(frame, 32) < 0) {
         av_frame_free(&frame);
         return nullptr;
     }
-    for (int y = 0; y < h; ++y)
-        std::memcpy(frame->data[0] + std::size_t(y) * frame->linesize[0],
-                    rgb + std::size_t(y) * pitch, std::size_t(w) * 3);
+    // libheif stores 9–16-bit samples in 16-bit words, with the original
+    // sample range. FFmpeg RGB48 uses the full 16-bit range. Normalize
+    // without reducing the original precision or introducing an 8-bit stage.
+    const std::uint32_t maxSample = (1u << depth) - 1u;
+    for (int y = 0; y < h; ++y) {
+        auto *dst = frame->data[0] + std::size_t(y) * frame->linesize[0];
+        const auto *src = rgb + std::size_t(y) * pitch;
+        if (!highDepth) {
+            std::memcpy(dst, src, std::size_t(w) * 3);
+            continue;
+        }
+        for (int x = 0; x < w * 3; ++x) {
+            const std::uint32_t sample = src[2*x] | (std::uint32_t(src[2*x+1]) << 8);
+            const auto value = (std::min(sample, maxSample) * 65535u + maxSample/2) / maxSample;
+            dst[2*x] = static_cast<uint8_t>(value);
+            dst[2*x+1] = static_cast<uint8_t>(value >> 8);
+        }
+    }
     return frame;
 #else
     (void)path;
