@@ -148,6 +148,7 @@ void cImageControl::Show(void)
     if (OpenPictureOsd()) {
       SetNeedsFastResponse(true);
       player->SetDirectOutput(true, m_pictureWidth, m_pictureHeight);
+      player->EnableNativeStill(static_cast<const cControl *>(this));
       // The constructor may already have queued a legacy frame; enqueue
       // the current image once more for direct output.
       player->Convert(szRotation[m_nRotation]);
@@ -209,6 +210,7 @@ bool cImageControl::OpenPictureOsd(void)
   m_pictureDrawnIndex = -1;
   m_pictureDrawnStatus = -1;
   m_pictureImage.reset();
+  m_pictureNative = false;
   m_pictureOsd->DrawRectangle(0, 0, width - 1, height - 1, 0xFF000000);
   m_pictureOsd->Flush();
   return true;
@@ -224,6 +226,7 @@ void cImageControl::ClosePictureOsd(void)
     m_pictureOsd = NULL;
   }
   m_pictureImage.reset();
+  m_pictureNative = false;
   m_pictureWidth = 0;
   m_pictureHeight = 0;
   m_pictureDirty = true;
@@ -236,12 +239,14 @@ void cImageControl::DrawPictureOsd(void)
 
   // Only the foreground thread accesses cOsd. The decoder transfers one
   // shared image through a mutex-protected queue.
-  std::shared_ptr<cImage> freshFrame = player->TakeDirectPicture();
-  if (freshFrame) {
+  bool native = false;
+  std::shared_ptr<cImage> freshFrame = player->TakeDirectPicture(native);
+  if (freshFrame || native) {
     m_pictureImage = freshFrame;
+    m_pictureNative = native;
     m_pictureDirty = true;
   }
-  if (!m_pictureImage)
+  if (!m_pictureImage && !m_pictureNative)
     return;
 
   const int index = ImageCurrent();
@@ -252,8 +257,9 @@ void cImageControl::DrawPictureOsd(void)
     return;
 
   m_pictureOsd->DrawRectangle(0, 0, m_pictureWidth - 1,
-                              m_pictureHeight - 1, 0xFF000000);
-  m_pictureOsd->DrawImage(cPoint(0, 0), *m_pictureImage);
+                              m_pictureHeight - 1, m_pictureNative ? 0x00000000 : 0xFF000000);
+  if (!m_pictureNative)
+    m_pictureOsd->DrawImage(cPoint(0, 0), *m_pictureImage);
 
   // Keep the replay information inside the same OSD, not in a separate
   // skin OSD that could replace the fullscreen photo.

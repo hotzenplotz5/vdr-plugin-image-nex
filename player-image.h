@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <atomic>
+#include <cstdint>
 #include <vdr/thread.h>
 #include <vdr/player.h>
 #include <liboutput/stillimage-player.h>
@@ -40,6 +41,10 @@ struct cDecodeRequest {
   int nCropY;      // Y offset for cropping in original image pixels (or zoomed image pixels for zoom mode)
   int nRotationAngle; // 0, 90, 180, 270
   int nMirror; // EXIF: 0 none, 1 mirror horizontally, 2 flip vertically
+  std::uint64_t generation{0};
+  std::uint64_t nativeToken{0};
+  std::uint64_t nativeSequence{0};
+  bool nativePresented{false};
 
   cDecodeRequest()
   : szSource(nullptr) // Initialize all members
@@ -122,7 +127,15 @@ class cImagePlayer
   std::atomic<int>             m_directHeight;
   cMutex                      m_pictureMutex;
   std::shared_ptr<cImage>      m_pendingPicture;
-  bool PublishDirectPicture();
+  bool m_pendingNativeStill{false}; // under m_pictureMutex
+  std::uint64_t m_pictureGeneration{0}; // under m_Mutex
+  std::uint64_t m_nativeStillToken{0}; // under m_Mutex
+  std::uint64_t m_nativeStillSequence{0}; // under m_Mutex
+  bool PublishDirectPicture(const cDecodeRequest *request);
+  void ReleaseNativeStillLocked();
+  bool TryNativeStill(cDecodeRequest *request, const uint8_t *source, int stride,
+                      int cropW, int cropH, int x, int y, int width, int height,
+                      int primaries, int transfer);
 protected:
   void Exec(std::unique_ptr<cDecodeRequest> pCmd);
 
@@ -160,7 +173,8 @@ public:
   int SourceHeight() const { return m_nSourceHeight; }
   bool DirectOutputActive() const { return m_directOutput.load(); }
   void SetDirectOutput(bool enabled, int width = 0, int height = 0);
-  std::shared_ptr<cImage> TakeDirectPicture();
+  void EnableNativeStill(const cControl *control);
+  std::shared_ptr<cImage> TakeDirectPicture(bool &native);
 };
 
 #endif				//__DVB_IMAGE_H

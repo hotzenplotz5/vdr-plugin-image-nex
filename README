@@ -48,6 +48,19 @@ luminance shoulder (203 nit reference white; HLG assumes 1000 nit display).
 Processing is bounded to target-size RGB48. Untagged or unsupported profiles
 retain the old path. ICC, gain maps, linear-light resize and native HDR output
 remain separate work; this is not reference-grade HDR mastering.
+
+The existing Automatic picture-output setting can use the optional
+VaapiVideo-Still-v1.0 service from a compatible vaapivideo build for tagged
+RGB48 PQ/HLG fullscreen photos (square pixels, Live Audio off). Image Next
+retains its control, crop/rotation, borders, slideshow and SDR canvas. It
+passes a bounded high-depth raster, not a filename or an internal FFmpeg
+object, and makes its existing foreground OSD transparent only after a
+successful native submission. Unsupported/SDR/grid pictures retain the
+normal OSD/MPEG-2 renderer; explicit OSD and MPEG-2 choices are unchanged.
+The provider checks the active control and request generation, handles HDR
+sink policy and retires held images on mode changes. Native submission is
+not a physical display acknowledgement; real TV acceptance is pending. No
+compile/link dependency on vaapivideo or changes to SuiteOSD's services.
 Add *.heic *.heif *.avif to an existing explicit source filter to include these files.
 
 A missing or empty imagesources.conf will not expose the filesystem root.

@@ -26,6 +26,7 @@ extern "C" {
 #include "player-image.h"
 #include "heif-image.h"
 #include "photo-color.h"
+#include "vaapi-still-service-v1.h"
 #include "control-image.h"
 #include "setup-image.h"
 #include "data-image.h"
@@ -34,9 +35,21 @@ extern "C" {
 #include <vdr/i18n.h>
 #include <vdr/device.h>
 #include <vdr/osd.h>
+#include <vdr/plugin.h>
+#include <cmath>
+#include <cstring>
 #include <algorithm>
 
 #include "libimage/xpm.h"
+
+namespace {
+// Optional same-process service. No link dependency on vaapivideo.
+bool CallNativeStill(VaapiStillRequest_v1_0 &request)
+{
+  cPlugin *plugin = cPluginManager::GetPlugin("vaapivideo");
+  return plugin && plugin->Service("VaapiVideo-Still-v1.0", &request) && request.accepted;
+}
+}
 
 //----------cImagePlayer-------------
 
@@ -86,8 +99,11 @@ void cImagePlayer::Activate(bool bOn)
       cStillImagePlayer::Activate(bOn);
     }
   }
-  else
+  else {
     cStillImagePlayer::Activate(false);
+    cMutexLock lock(&m_Mutex);
+    ReleaseNativeStillLocked();
+  }
 }
 
 
@@ -553,6 +569,13 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
                                  0, crop_h, dest, linesize);
             sws_freeContext(sws_ctx);
         }
+        if (rows == scaled_h && workingFormat == AV_PIX_FMT_RGB48LE &&
+            std::abs(pixelAspect - 1.0) < .001) {
+            pShell->nativePresented = TryNativeStill(pShell, src_slice_ptr[0],
+                rot_frame->linesize[0], crop_w, crop_h, osd_offset_x, osd_offset_y,
+                scaled_w, scaled_h, static_cast<int>(colorProfile.primaries),
+                static_cast<int>(colorProfile.transfer));
+        }
         av_frame_free(&rot_frame);
         if (rows != scaled_h) {
             esyslog("imageplugin: still image color/scale conversion failed");
@@ -633,22 +656,150 @@ const char* cImagePlayer::FileName(void) const
 
 void cImagePlayer::Exec(std::unique_ptr<cDecodeRequest> pCmd)
 {
-  if(pCmd->szSource)
+  if (!pCmd)
+    return;
+  cMutexLock lock(&m_Mutex);
+  if (m_queue.size() >= m_queue.max_size())
+    return;
+  if (pCmd->szSource) {
     m_bConvertRunning = true;
-  if(pCmd) {
-    cMutexLock lock(&m_Mutex);
-    m_queue.add(std::move(pCmd)); // if full, pCmd is automatically deleted when out of scope
+    if (pCmd->bClearBackground) {
+      ++m_pictureGeneration;
+      {
+        cMutexLock pictureLock(&m_pictureMutex);
+        m_pendingPicture.reset();
+        m_pendingNativeStill = false;
+      }
+      if (m_nativeStillToken) {
+        VaapiStillRequest_v1_0 request;
+        request.op = VaapiStillOp::Begin;
+        request.token = m_nativeStillToken;
+        request.sequence = ++m_nativeStillSequence;
+        if (!CallNativeStill(request))
+          ReleaseNativeStillLocked();
+      }
+    }
+    pCmd->generation = m_pictureGeneration;
+    pCmd->nativeToken = m_nativeStillToken;
+    pCmd->nativeSequence = m_nativeStillSequence;
   }
+  m_queue.add(std::move(pCmd));
+}
+
+void cImagePlayer::EnableNativeStill(const cControl *control)
+{
+  // Explicit OSD/MPEG-2 choices and the existing Live Audio mode are unchanged.
+  if (!control || !IsAttached() || !m_directOutput.load() ||
+      ImageSetup.m_nPictureOutput != 0 || ImageSetup.m_bLiveAudio)
+    return;
+  cMutexLock lock(&m_Mutex);
+  if (m_nativeStillToken)
+    return;
+  VaapiStillRequest_v1_0 request;
+  request.control = control;
+  if (CallNativeStill(request)) {
+    m_nativeStillToken = request.token;
+    isyslog("imageplugin: optional native HDR still output available");
+  }
+}
+
+void cImagePlayer::ReleaseNativeStillLocked()
+{
+  if (!m_nativeStillToken)
+    return;
+  VaapiStillRequest_v1_0 request;
+  request.op = VaapiStillOp::Release;
+  request.token = m_nativeStillToken;
+  m_nativeStillToken = 0;
+  if (!CallNativeStill(request))
+    dsyslog("imageplugin: native still release unavailable or already retired");
+}
+
+bool cImagePlayer::TryNativeStill(cDecodeRequest *request, const uint8_t *source,
+                                 int stride, int cropW, int cropH, int x, int y,
+                                 int width, int height, int primaries, int transfer)
+{
+  if (!request->nativeToken || !request->nativeSequence ||
+      !m_directOutput.load() || !request->bClearBackground || request->szNumber ||
+      (primaries != 9 && primaries != 12) || (transfer != 16 && transfer != 18))
+    return false;
+  {
+    cMutexLock lock(&m_Mutex);
+    if (request->nativeToken != m_nativeStillToken ||
+        request->generation != m_pictureGeneration)
+      return false;
+  }
+  // Preserve the established crop/rotation and border/letterbox geometry,
+  // but scale directly from the high-depth source rather than the SDR canvas.
+  const int canvasW = static_cast<int>(m_StillImage.GetWidth());
+  const int canvasH = static_cast<int>(m_StillImage.GetHeight());
+  if (!source || canvasW <= 0 || canvasH <= 0 || width <= 0 || height <= 0 ||
+      cropW <= 0 || cropH <= 0 || x < 0 || y < 0 ||
+      x + width > canvasW || y + height > canvasH || stride < cropW * 6)
+    return false;
+  const double scale = std::min({3840.0/canvasW, 2160.0/canvasH,
+      std::max(1.0, std::min(static_cast<double>(cropW)/width,
+                            static_cast<double>(cropH)/height))});
+  const int outW = std::max(1, static_cast<int>(std::lround(canvasW*scale)));
+  const int outH = std::max(1, static_cast<int>(std::lround(canvasH*scale)));
+  const int left = std::min(outW-1, static_cast<int>(std::lround(x*scale)));
+  const int top = std::min(outH-1, static_cast<int>(std::lround(y*scale)));
+  const int fitW = std::max(1, std::min(outW-left,
+      static_cast<int>(std::lround(width*scale))));
+  const int fitH = std::max(1, std::min(outH-top,
+      static_cast<int>(std::lround(height*scale))));
+  AVFrame *canvas = av_frame_alloc();
+  if (!canvas) return false;
+  canvas->format = AV_PIX_FMT_RGB48LE;
+  canvas->width = outW;
+  canvas->height = outH;
+  if (av_frame_get_buffer(canvas, 32) < 0) {
+    av_frame_free(&canvas);
+    return false;
+  }
+  for (int row = 0; row < outH; ++row)
+    std::memset(canvas->data[0] + size_t(row)*canvas->linesize[0], 0,
+                size_t(outW)*6);
+  SwsContext *sws = sws_getContext(cropW, cropH, AV_PIX_FMT_RGB48LE,
+                                  fitW, fitH, AV_PIX_FMT_RGB48LE,
+                                  SWS_BICUBIC, nullptr, nullptr, nullptr);
+  const uint8_t *src[4] = {source, nullptr, nullptr, nullptr};
+  const int srcStride[4] = {stride, 0, 0, 0};
+  uint8_t *dst[4] = {canvas->data[0] + size_t(top)*canvas->linesize[0]+left*6,
+                     nullptr, nullptr, nullptr};
+  const int dstStride[4] = {canvas->linesize[0], 0, 0, 0};
+  const int rows = sws ? sws_scale(sws, src, srcStride, 0, cropH, dst, dstStride) : 0;
+  sws_freeContext(sws);
+  bool presented = false;
+  if (rows == fitH) {
+    VaapiStillRequest_v1_0 frame;
+    frame.op = VaapiStillOp::Present;
+    frame.token = request->nativeToken;
+    frame.sequence = request->nativeSequence;
+    frame.rgb = canvas->data[0];
+    frame.bytes = size_t(outH-1)*canvas->linesize[0]+size_t(outW)*6;
+    frame.width = outW;
+    frame.height = outH;
+    frame.stride = canvas->linesize[0];
+    frame.primaries = primaries;
+    frame.transfer = transfer;
+    presented = CallNativeStill(frame);
+  }
+  av_frame_free(&canvas);
+  return presented;
 }
 
 void cImagePlayer::SetDirectOutput(bool enabled, int width, int height)
 {
   // Only called by the foreground cControl when an OSD is opened/closed.
-  // Avoid publishing any stale decoded image after an output mode change.
+  cMutexLock lock(&m_Mutex);
   m_directOutput.store(false);
+  ++m_pictureGeneration;
+  ReleaseNativeStillLocked();
   {
-    cMutexLock lock(&m_pictureMutex);
+    cMutexLock pictureLock(&m_pictureMutex);
     m_pendingPicture.reset();
+    m_pendingNativeStill = false;
   }
   m_directWidth.store(width);
   m_directHeight.store(height);
@@ -658,15 +809,17 @@ void cImagePlayer::SetDirectOutput(bool enabled, int width, int height)
   }
 }
 
-std::shared_ptr<cImage> cImagePlayer::TakeDirectPicture()
+std::shared_ptr<cImage> cImagePlayer::TakeDirectPicture(bool &native)
 {
   cMutexLock lock(&m_pictureMutex);
+  native = m_pendingNativeStill;
+  m_pendingNativeStill = false;
   std::shared_ptr<cImage> frame;
   frame.swap(m_pendingPicture);
   return frame;
 }
 
-bool cImagePlayer::PublishDirectPicture()
+bool cImagePlayer::PublishDirectPicture(const cDecodeRequest *request)
 {
   const int width = m_directWidth.load();
   const int height = m_directHeight.load();
@@ -708,9 +861,14 @@ bool cImagePlayer::PublishDirectPicture()
       height != m_directHeight.load())
     return true;
   {
-    cMutexLock lock(&m_pictureMutex);
-    if (m_directOutput.load())
+    cMutexLock lock(&m_Mutex);
+    if (request->generation != m_pictureGeneration)
+      return true;
+    cMutexLock pictureLock(&m_pictureMutex);
+    if (m_directOutput.load()) {
+      m_pendingNativeStill = false;
       m_pendingPicture = image;
+    }
   }
   return true;
 }
@@ -742,12 +900,35 @@ bool cImagePlayer::Worker(bool bDoIt)
       ExecFailed(pShell.get(), tr("Image couldn't load"));
     }
 
+    if (pShell->nativeToken && !pShell->nativePresented) {
+      VaapiStillRequest_v1_0 request;
+      request.op = VaapiStillOp::Fallback;
+      request.token = pShell->nativeToken;
+      request.sequence = pShell->nativeSequence;
+      // Stale sequence fallback is intentionally rejected by the provider.
+      if (!CallNativeStill(request))
+        dsyslog("imageplugin: native still fallback not queued (stale or unavailable)");
+    }
     if (m_directOutput.load()) {
-      if (!PublishDirectPicture()) {
+      if (pShell->nativePresented) {
+        cMutexLock lock(&m_Mutex);
+        if (m_directOutput.load() && pShell->generation == m_pictureGeneration &&
+            pShell->nativeToken == m_nativeStillToken) {
+          cMutexLock pictureLock(&m_pictureMutex);
+          m_pendingPicture.reset();
+          m_pendingNativeStill = true;
+          return bQueueEmpty;
+        }
+      }
+      if (!PublishDirectPicture(pShell.get())) {
         // If the direct transfer cannot be created, resume the existing
         // MPEG-2 renderer rather than leaving a black screen.
         esyslog("imageplugin: direct OSD transfer failed; resuming MPEG-2 output");
-        m_directOutput.store(false);
+        {
+          cMutexLock lock(&m_Mutex);
+          m_directOutput.store(false);
+          ReleaseNativeStillLocked();
+        }
         m_StillImage.EncodeRequired(true);
       } else if (!m_directOutput.load()) {
         // The foreground OSD may have been closed while we were decoding.

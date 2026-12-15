@@ -91,9 +91,9 @@ class ImageGridContractTests(unittest.TestCase):
         self.assertIn("osd->CanHandleAreas(&area, 1)", control)
         self.assertIn("cImageControl::DrawPictureOsd", control)
         self.assertIn("m_pictureOsd->DrawImage", control)
-        self.assertIn("TakeDirectPicture()", control)
+        self.assertIn("TakeDirectPicture(native)", control)
         self.assertNotIn("cOsdProvider::NewOsd", player)
-        self.assertIn("PublishDirectPicture()", player)
+        self.assertIn("PublishDirectPicture(pShell.get())", player)
         self.assertIn("AV_PIX_FMT_BGRA", player)
         self.assertIn("if (player->DirectOutput())", worker)
         self.assertIn("m_nPictureOutput = 0", setup)
@@ -187,6 +187,24 @@ class ImageGridContractTests(unittest.TestCase):
         self.assertIn("channel < pixelBytes", player)
         self.assertIn("scaled_w, scaled_h, AV_PIX_FMT_RGB24", player)
         self.assertIn("heif_image_get_bits_per_pixel_range", source("heif-image.c"))
+
+    def test_optional_native_hdr_uses_existing_owner_and_fallback(self):
+        player = source("player-image.c")
+        control = source("control-image.c")
+        self.assertIn('cPluginManager::GetPlugin("vaapivideo")', player)
+        self.assertIn('"VaapiVideo-Still-v1.0"', player)
+        self.assertIn("ImageSetup.m_nPictureOutput != 0 || ImageSetup.m_bLiveAudio", player)
+        self.assertIn("request.op = VaapiStillOp::Begin", player)
+        self.assertIn("request.op = VaapiStillOp::Fallback", player)
+        self.assertIn("request.op = VaapiStillOp::Release", player)
+        self.assertIn("pShell->generation == m_pictureGeneration", player)
+        self.assertIn("request->generation != m_pictureGeneration", player)
+        self.assertIn("pShell->nativePresented = TryNativeStill", player)
+        self.assertIn("!request->bClearBackground || request->szNumber", player)
+        self.assertIn("m_pictureNative ? 0x00000000 : 0xFF000000", control)
+        activate = player.split("void cImagePlayer::Activate(bool bOn)", 1)[1].split("bool cImagePlayer::NextImage", 1)[0]
+        self.assertLess(activate.index("cStillImagePlayer::Activate(false)"), activate.index("ReleaseNativeStillLocked()"))
+        self.assertNotIn("vaapivideo", source("Makefile"))
 
     def test_build_without_skindesigner_and_version(self):
         makefile = source("Makefile")

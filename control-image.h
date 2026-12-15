@@ -61,6 +61,7 @@ class cImageControl
   // Foreground-thread image renderer; MPEG-2 output remains the fallback.
   cOsd *m_pictureOsd;
   std::shared_ptr<cImage> m_pictureImage;
+  bool m_pictureNative{false};
   int m_pictureWidth;
   int m_pictureHeight;
   int m_pictureDrawnIndex;
