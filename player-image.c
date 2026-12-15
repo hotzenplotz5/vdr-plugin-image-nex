@@ -412,7 +412,8 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_RGB24;
         const int pixelBytes = workingFormat == AV_PIX_FMT_RGB48LE ? 6 : 3;
         AVFrame *rgb_frame = nullptr;
-        if (frame->format == workingFormat) {
+        if (IsHeifImage(pShell->szSource) && frame->format == workingFormat &&
+            frame->linesize[0] >= src_w * pixelBytes && av_frame_is_writable(frame)) {
             // The HEIF adapter already owns correctly packed full-range RGB.
             // Transfer its reference instead of allocating another full image.
             rgb_frame = frame;
