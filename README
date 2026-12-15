@@ -26,7 +26,13 @@ Legacy entries from the image plugin configuration directory are also read.
 
 Syntax: path;display name;needs mount (0/1);filename patterns
 Example:
-  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp
+  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp *.webp
+
+Still WebP images use the existing FFmpeg thumbnail and full-picture decoder.
+Sources with an explicit filename filter retain that filter; add *.webp to an
+existing source if WebP should be included. New default scans and the supplied
+example/package source patterns include WebP. This does not add animated WebP
+playback or establish HDR/HEIF support.
 
 A missing or empty imagesources.conf will not expose the filesystem root.
 The menu instead displays "No image sources configured".

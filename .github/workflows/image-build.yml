@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - fix/skindesigner-grid-20261125
+      - work/playback-quality
   pull_request:
   workflow_dispatch:
 

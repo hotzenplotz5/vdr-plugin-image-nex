@@ -160,6 +160,21 @@ class ImageGridContractTests(unittest.TestCase):
         self.assertIn("SetSlideShow(cSlideShow * pNewSlideShow, bool autoplay)", player)
         self.assertIn("m_bSlideShowActiv = autoplay", player)
 
+    def test_webp_is_admitted_by_existing_scan_and_native_services(self):
+        service = source("image-next-service.c")
+        predicate = service.split("bool IsPhoto(", 1)[1].split("bool BrowseSource(", 1)[0]
+        self.assertIn('".webp"', predicate)
+        self.assertIn("std::tolower", predicate)
+        default = re.search(r'spec = "([^"]+)";', source("data.c")).group(1).split()
+        self.assertIn("*.webp", default)
+        self.assertIn("*.webp", source("debian/imagesources.conf"))
+        self.assertIn("*.webp", source("examples/imagesources.conf"))
+        self.assertIn("IsPhoto(relative)", service)
+        self.assertEqual(service.count("!IsPhoto(request.path)"), 2)
+        self.assertIn("m_DirItem.Source->Include()", source("data-image.c"))
+        self.assertIn("avformat_open_input", source("player-image.c"))
+        self.assertIn("avformat_open_input", source("menu-image.c"))
+
     def test_build_without_skindesigner_and_version(self):
         makefile = source("Makefile")
         self.assertIn("WITH_SKINDESIGNER ?= auto", makefile)
