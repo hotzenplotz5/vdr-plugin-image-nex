@@ -27,13 +27,16 @@ def mp4_payload(path, kind):
     size = int.from_bytes(raw[marker-4:marker], "big")
     return raw[marker+4:marker-4+size]
 
-def photo(red, blue, rotated, grid):
-    entries = [(1, b"hvc1", mp4_payload(red, b"mdat"))]
+def photo(red, blue, rotated, grid, avif=False):
+    codec = b"av01" if avif else b"hvc1"
+    config = b"av1C" if avif else b"hvcC"
+    brand = b"avif" if avif else b"heic"
+    entries = [(1, codec, mp4_payload(red, b"mdat"))]
     if grid:
-        entries.append((2, b"hvc1", mp4_payload(blue, b"mdat")))
+        entries.append((2, codec, mp4_payload(blue, b"mdat")))
         entries.append((3, b"grid", b"\x00\x00\x00\x01" + u16(128) + u16(64)))
     primary = 3 if grid else 1
-    props = [atom(b"hvcC", mp4_payload(red, b"hvcC")),
+    props = [atom(config, mp4_payload(red, config)),
              full(b"ispe", u32(64)+u32(64)),
              full(b"pixi", bytes((3, 8, 8, 8)))]
     if grid:
@@ -42,7 +45,7 @@ def photo(red, blue, rotated, grid):
         props.append(atom(b"irot", b"\x01"))
     association = u32(len(entries))
     for ident, kind, _ in entries:
-        indices = [0x81, 2, 3] if kind == b"hvc1" else [4, 3]
+        indices = [0x81, 2, 3] if kind == codec else [4, 3]
         if rotated and ident == primary:
             indices.append(len(props))
         association += u16(ident) + bytes([len(indices), *indices])
@@ -53,7 +56,7 @@ def photo(red, blue, rotated, grid):
         for i, kind, _ in entries))
     handler = full(b"hdlr", u32(0)+b"pict"+bytes(12)+b"Image\x00")
     reference = full(b"iref", atom(b"dimg", u16(3)+u16(2)+u16(1)+u16(2))) if grid else b""
-    header = atom(b"ftyp", b"heic"+u32(0)+b"mif1heic")
+    header = atom(b"ftyp", brand+u32(0)+b"mif1"+brand)
     def metadata(offset):
         loc = b"\x44\x00" + u16(len(entries))
         for ident, _, payload in entries:
@@ -101,12 +104,25 @@ int main(int argc, char **argv) {
                             "pools=1:frame-threads=1:log-level=error",
                             "-tag:v", "hvc1", str(root / (color + ".mp4"))],
                            check=True, timeout=45)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            f"color={color}:size=64x64", "-frames:v", "1",
+                            "-c:v", "libaom-av1", "-still-picture", "1",
+                            "-cpu-used", "8", "-threads", "1", "-pix_fmt", "yuv420p",
+                            str(root / (color + ".avif"))], check=True, timeout=45)
         for filename, grid, rotate, width, height in (
             ("single.HEIC", False, False, 64, 64),
             ("grid.heic", True, False, 128, 64),
-            ("rotated.heif", True, True, 64, 128)):
+            ("rotated.heif", True, True, 64, 128),
+            ("single.AVIF", False, False, 64, 64),
+            ("grid.avif", True, False, 128, 64),
+            ("rotated.avif", True, True, 64, 128)):
             path = root / filename
-            path.write_bytes(photo(root/"red.mp4", root/"blue.mp4", rotate, grid))
+            avif = path.suffix.lower() == ".avif"
+            if avif and not grid:
+                path.write_bytes((root / "red.avif").read_bytes())
+            else:
+                ext = ".avif" if avif else ".mp4"
+                path.write_bytes(photo(root/("red"+ext), root/("blue"+ext), rotate, grid, avif))
             assert subprocess.run([str(no_heif), str(path)], timeout=10).returncode == 2
             result = subprocess.check_output([str(exe), str(path)], timeout=15)
             size, rgb = result.split(b"\n", 1)
@@ -129,7 +145,7 @@ int main(int argc, char **argv) {
         bad.write_bytes(b"invalid")
         result = subprocess.run([str(exe), str(bad)], capture_output=True, timeout=10)
         assert result.returncode == 2 and not result.stdout
-        print("IMAGE_NEXT_HEIF_PRIMARY_GRID_ROTATION=PASS")
+        print("IMAGE_NEXT_HEIF_AVIF_PRIMARY_GRID_ROTATION=PASS")
 
 if __name__ == "__main__":
     run()

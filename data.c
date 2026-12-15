@@ -139,7 +139,7 @@ bool cScanDir::ScanDir(cFileSource * src, const char *subdir, eScanType type,
   // If is'nt set a filter use this a default
 	if(stFile == type && (0 == spec || 0>= strlen(spec)))
 #ifdef HAVE_LIBHEIF
-		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp *.heic *.heif";
+		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp *.heic *.heif *.avif";
 #else
 		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp";
 #endif

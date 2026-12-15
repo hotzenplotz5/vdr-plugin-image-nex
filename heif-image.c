@@ -26,7 +26,7 @@ struct HeifLibrary {
 bool IsHeifImage(const char *path)
 {
     const char *ext = path ? std::strrchr(path, '.') : nullptr;
-    return ext && (!strcasecmp(ext, ".heic") || !strcasecmp(ext, ".heif"));
+    return ext && (!strcasecmp(ext, ".heic") || !strcasecmp(ext, ".heif") || !strcasecmp(ext, ".avif"));
 }
 
 AVFrame *DecodeHeifImage(const char *path)
