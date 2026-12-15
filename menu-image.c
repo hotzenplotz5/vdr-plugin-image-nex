@@ -31,6 +31,7 @@
 #include "menu.h"
 #include "data-image.h"
 #include "menu-image.h"
+#include "heif-image.h"
 #include "control-image.h"
 #include <vdr/i18n.h>
 
@@ -89,124 +90,132 @@ static std::shared_ptr<cImage> LoadThumbnail(const char* path, int maxWidth, int
     }
 
     AVFormatContext *fmt_ctx = nullptr;
-    AVDictionary *opts = nullptr;
-    // Sicherheitsnetz: Verhindert, dass FFmpeg ewig in großen JPEGs liest
-    av_dict_set(&opts, "probesize", "32768", 0);
-    av_dict_set(&opts, "analyzeduration", "1000000", 0);
-    if (avformat_open_input(&fmt_ctx, loadPath, nullptr, &opts) < 0) {
-        if (opts) av_dict_free(&opts);
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr;
-    }
-    if (opts) av_dict_free(&opts);
-
-    int video_stream_idx = -1;
-    for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
-        if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            video_stream_idx = i;
-            break;
+    AVCodecContext *codec_ctx = nullptr;
+    AVFrame *frame = nullptr;
+    bool decoded = false;
+    if (IsHeifImage(path)) {
+        frame = DecodeHeifImage(path);
+        if (!frame) return nullptr;
+        decoded = true;
+    } else {
+        AVDictionary *opts = nullptr;
+        // Sicherheitsnetz: Verhindert, dass FFmpeg ewig in großen JPEGs liest
+        av_dict_set(&opts, "probesize", "32768", 0);
+        av_dict_set(&opts, "analyzeduration", "1000000", 0);
+        if (avformat_open_input(&fmt_ctx, loadPath, nullptr, &opts) < 0) {
+            if (opts) av_dict_free(&opts);
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr;
         }
-    }
-    
-    if (video_stream_idx == -1 && avformat_find_stream_info(fmt_ctx, nullptr) >= 0) {
+        if (opts) av_dict_free(&opts);
+
+        int video_stream_idx = -1;
         for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
             if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
                 video_stream_idx = i;
                 break;
             }
         }
-    }
 
-    if (video_stream_idx == -1) {
-        avformat_close_input(&fmt_ctx); 
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr; 
-    }
-
-    AVCodecParameters *codecpar = fmt_ctx->streams[video_stream_idx]->codecpar;
-    const AVCodec *codec = avcodec_find_decoder(codecpar->codec_id);
-    if (!codec) { 
-        avformat_close_input(&fmt_ctx); 
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr; 
-    }
-
-    AVCodecContext *codec_ctx = avcodec_alloc_context3(codec);
-    if (!codec_ctx) {
-        avformat_close_input(&fmt_ctx);
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr;
-    }
-    
-    if (avcodec_parameters_to_context(codec_ctx, codecpar) < 0) {
-        avcodec_free_context(&codec_ctx);
-        avformat_close_input(&fmt_ctx);
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr;
-    }
-
-    // Set lowres only after copying codec parameters: before that codec_id
-    // may still be unset and the optimization would never activate.
-    if (codec_ctx->codec_id == AV_CODEC_ID_MJPEG) {
-        codec_ctx->lowres = std::min((int)codec->max_lowres, 3);
-        codec_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    }
-
-    if (avcodec_open2(codec_ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&codec_ctx);
-        avformat_close_input(&fmt_ctx);
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr;
-    }
-
-    AVFrame *frame = av_frame_alloc();
-    AVPacket *pkt = av_packet_alloc();
-    if (!frame || !pkt) {
-        if (frame) av_frame_free(&frame);
-        if (pkt) av_packet_free(&pkt);
-        avcodec_free_context(&codec_ctx);
-        avformat_close_input(&fmt_ctx);
-        if (useTempThumb) unlink(tempThumbPath);
-        return nullptr;
-    }
-    bool decoded = false;
-
-    while (av_read_frame(fmt_ctx, pkt) >= 0) {
-        if (pkt->stream_index == video_stream_idx) {
-            if (avcodec_send_packet(codec_ctx, pkt) < 0) {
-                av_packet_unref(pkt);
-                break;
+        if (video_stream_idx == -1 && avformat_find_stream_info(fmt_ctx, nullptr) >= 0) {
+            for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
+                if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+                    video_stream_idx = i;
+                    break;
+                }
             }
+        }
+
+        if (video_stream_idx == -1) {
+            avformat_close_input(&fmt_ctx); 
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr; 
+        }
+
+        AVCodecParameters *codecpar = fmt_ctx->streams[video_stream_idx]->codecpar;
+        const AVCodec *codec = avcodec_find_decoder(codecpar->codec_id);
+        if (!codec) { 
+            avformat_close_input(&fmt_ctx); 
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr; 
+        }
+
+        codec_ctx = avcodec_alloc_context3(codec);
+        if (!codec_ctx) {
+            avformat_close_input(&fmt_ctx);
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr;
+        }
+
+        if (avcodec_parameters_to_context(codec_ctx, codecpar) < 0) {
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr;
+        }
+
+        // Set lowres only after copying codec parameters: before that codec_id
+        // may still be unset and the optimization would never activate.
+        if (codec_ctx->codec_id == AV_CODEC_ID_MJPEG) {
+            codec_ctx->lowres = std::min((int)codec->max_lowres, 3);
+            codec_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+        }
+
+        if (avcodec_open2(codec_ctx, codec, nullptr) < 0) {
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr;
+        }
+
+        frame = av_frame_alloc();
+        AVPacket *pkt = av_packet_alloc();
+        if (!frame || !pkt) {
+            if (frame) av_frame_free(&frame);
+            if (pkt) av_packet_free(&pkt);
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            if (useTempThumb) unlink(tempThumbPath);
+            return nullptr;
+        }
+
+        while (av_read_frame(fmt_ctx, pkt) >= 0) {
+            if (pkt->stream_index == video_stream_idx) {
+                if (avcodec_send_packet(codec_ctx, pkt) < 0) {
+                    av_packet_unref(pkt);
+                    break;
+                }
+                while (true) {
+                    int ret = avcodec_receive_frame(codec_ctx, frame);
+                    if (ret == 0) {
+                        decoded = true;
+                        break;
+                    }
+                    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF || ret < 0) {
+                        break;
+                    }
+                }
+            }
+            av_packet_unref(pkt);
+            if (decoded) break;
+        }
+
+        // FFmpeg Decoder Flush: Zwingend nötig, sonst gibt FFmpeg das decodierte Bild nicht heraus!
+        if (!decoded) {
+            avcodec_send_packet(codec_ctx, nullptr);
             while (true) {
                 int ret = avcodec_receive_frame(codec_ctx, frame);
                 if (ret == 0) {
                     decoded = true;
                     break;
                 }
-                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF || ret < 0) {
+                if (ret == AVERROR_EOF || ret < 0) {
                     break;
                 }
             }
         }
-        av_packet_unref(pkt);
-        if (decoded) break;
+        av_packet_free(&pkt);
     }
-
-    // FFmpeg Decoder Flush: Zwingend nötig, sonst gibt FFmpeg das decodierte Bild nicht heraus!
-    if (!decoded) {
-        avcodec_send_packet(codec_ctx, nullptr);
-        while (true) {
-            int ret = avcodec_receive_frame(codec_ctx, frame);
-            if (ret == 0) {
-                decoded = true;
-                break;
-            }
-            if (ret == AVERROR_EOF || ret < 0) {
-                break;
-            }
-        }
-    }
-    av_packet_free(&pkt);
 
     std::shared_ptr<cImage> retImage;
     if (decoded && frame->width > 0 && frame->height > 0) {

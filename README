@@ -12,7 +12,8 @@ Requirements
 ------------
 - VDR development headers and pkg-config (tested compilation with VDR 2.8.x
   still needs to be verified on the target distribution)
-- FFmpeg development libraries: libavcodec, libavformat, libswscale
+- FFmpeg development libraries: libavcodec, libavformat, libswscale, libavutil
+- libheif >= 1.15 and an available HEVC decoder (libheif-plugin-libde265 on Ubuntu)
 - Optional: libexif for metadata and fast JPEG thumbnail extraction
 - Optional: libskindesignerapi development package for Skindesigner mode
 
@@ -26,13 +27,19 @@ Legacy entries from the image plugin configuration directory are also read.
 
 Syntax: path;display name;needs mount (0/1);filename patterns
 Example:
-  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp *.webp
+  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp *.webp *.heic *.heif
 
 Still WebP images use the existing FFmpeg thumbnail and full-picture decoder.
 Sources with an explicit filename filter retain that filter; add *.webp to an
 existing source if WebP should be included. New default scans and the supplied
 example/package source patterns include WebP. This does not add animated WebP
 playback or establish HDR/HEIF support.
+
+HEIC/HEIF still photos use libheif's primary-image decoder (including tiled
+images and container rotation/mirroring) in both existing worker paths.
+The current native OSD/MPEG-2 presentation remains RGB24/SDR; accurate HDR,
+ICC/PQ/HLG colour conversion and high-bit-depth output remain separate work.
+Add *.heic *.heif to an existing explicit source filter to include these files.
 
 A missing or empty imagesources.conf will not expose the filesystem root.
 The menu instead displays "No image sources configured".

@@ -101,6 +101,9 @@ CXXFLAGS += $(shell pkg-config --cflags libavcodec)
 LIBS += $(shell pkg-config --libs libswscale)
 CXXFLAGS += $(shell pkg-config --cflags libswscale)
 
+LIBS += $(shell pkg-config --libs libheif libavutil)
+CXXFLAGS += $(shell pkg-config --cflags libheif libavutil)
+
 # Skindesigner integration is optional. WITH_SKINDESIGNER=0 forces a native-only build.
 WITH_SKINDESIGNER ?= auto
 SKINDESIGNER_PC := $(shell pkg-config --exists libskindesignerapi && echo libskindesignerapi || (pkg-config --exists skindesignerapi && echo skindesignerapi))
@@ -125,7 +128,7 @@ endif
 
 OBJS = image.o data.o menu.o data-image.o menu-image.o image-next-service.o \
  setup-image.o player-image.o control-image.o commands.o menu-commands.o \
- list.o \
+ list.o heif-image.o \
  liboutput/encode.o liboutput/stillimage.o liboutput/stillimage-player.o \
  libimage/xpm.o
 

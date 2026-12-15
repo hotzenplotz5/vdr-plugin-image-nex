@@ -138,7 +138,7 @@ bool cScanDir::ScanDir(cFileSource * src, const char *subdir, eScanType type,
   }
   // If is'nt set a filter use this a default
 	if(stFile == type && (0 == spec || 0>= strlen(spec)))	
-		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp";
+		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp *.heic *.heif";
 	// Check if filter is set build complex include find ( -iname "*.jpg" -o -iname "*.jpeg" -o .. )
   if(stFile == type && spec)	
 	{

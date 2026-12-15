@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Decode generated HEIF primary images through the production RGB adapter."""
+import pathlib
+import shlex
+import struct
+import subprocess
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+def u16(value):
+    return struct.pack(">H", value)
+
+def u32(value):
+    return struct.pack(">I", value)
+
+def atom(kind, payload):
+    return u32(8 + len(payload)) + kind + payload
+
+def full(kind, payload, version=0):
+    return atom(kind, bytes((version, 0, 0, 0)) + payload)
+
+def mp4_payload(path, kind):
+    raw = path.read_bytes()
+    marker = raw.index(kind)
+    size = int.from_bytes(raw[marker-4:marker], "big")
+    return raw[marker+4:marker-4+size]
+
+def photo(red, blue, rotated, grid):
+    entries = [(1, b"hvc1", mp4_payload(red, b"mdat"))]
+    if grid:
+        entries.append((2, b"hvc1", mp4_payload(blue, b"mdat")))
+        entries.append((3, b"grid", b"\x00\x00\x00\x01" + u16(128) + u16(64)))
+    primary = 3 if grid else 1
+    props = [atom(b"hvcC", mp4_payload(red, b"hvcC")),
+             full(b"ispe", u32(64)+u32(64)),
+             full(b"pixi", bytes((3, 8, 8, 8)))]
+    if grid:
+        props.append(full(b"ispe", u32(128)+u32(64)))
+    if rotated:
+        props.append(atom(b"irot", b"\x01"))
+    association = u32(len(entries))
+    for ident, kind, _ in entries:
+        indices = [0x81, 2, 3] if kind == b"hvc1" else [4, 3]
+        if rotated and ident == primary:
+            indices.append(len(props))
+        association += u16(ident) + bytes([len(indices), *indices])
+    properties = atom(b"iprp", atom(b"ipco", b"".join(props)) +
+                      full(b"ipma", association))
+    item_info = full(b"iinf", u16(len(entries)) + b"".join(
+        full(b"infe", u16(i)+u16(0)+kind+b"\x00", version=2)
+        for i, kind, _ in entries))
+    handler = full(b"hdlr", u32(0)+b"pict"+bytes(12)+b"Image\x00")
+    reference = full(b"iref", atom(b"dimg", u16(3)+u16(2)+u16(1)+u16(2))) if grid else b""
+    header = atom(b"ftyp", b"heic"+u32(0)+b"mif1heic")
+    def metadata(offset):
+        loc = b"\x44\x00" + u16(len(entries))
+        for ident, _, payload in entries:
+            loc += u16(ident)+u16(0)+u16(1)+u32(offset)+u32(len(payload))
+            offset += len(payload)
+        return full(b"meta", handler + full(b"pitm", u16(primary)) +
+                    full(b"iloc", loc) + item_info + reference + properties)
+    meta = metadata(len(header)+len(metadata(0))+8)
+    return header+meta+atom(b"mdat", b"".join(p for _, _, p in entries))
+
+def run():
+    with tempfile.TemporaryDirectory(prefix="image-next-heif-") as directory:
+        root = pathlib.Path(directory)
+        probe = root / "probe.cxx"
+        probe.write_text(r'''
+#include "heif-image.h"
+#include <cstdio>
+int main(int argc, char **argv) {
+    if (argc != 2 || !IsHeifImage(argv[1])) return 1;
+    AVFrame *f = DecodeHeifImage(argv[1]);
+    if (!f) return 2;
+    std::printf("%d %d\n", f->width, f->height);
+    for (int y = 0; y < f->height; ++y)
+        std::fwrite(f->data[0] + y * f->linesize[0], 3, f->width, stdout);
+    av_frame_free(&f);
+    return 0;
+}
+''')
+        flags = shlex.split(subprocess.check_output(
+            ["pkg-config", "--cflags", "--libs", "libheif", "libavutil"], text=True))
+        exe = root / "probe"
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra",
+                        "-I", str(ROOT), str(probe), str(ROOT / "heif-image.c"),
+                        "-o", str(exe), *flags], check=True, timeout=60)
+        for color in ("red", "blue"):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            f"color={color}:size=64x64", "-frames:v", "1",
+                            "-c:v", "libx265", "-x265-params",
+                            "pools=1:frame-threads=1:log-level=error",
+                            "-tag:v", "hvc1", str(root / (color + ".mp4"))],
+                           check=True, timeout=45)
+        for filename, grid, rotate, width, height in (
+            ("single.HEIC", False, False, 64, 64),
+            ("grid.heic", True, False, 128, 64),
+            ("rotated.heif", True, True, 64, 128)):
+            path = root / filename
+            path.write_bytes(photo(root/"red.mp4", root/"blue.mp4", rotate, grid))
+            result = subprocess.check_output([str(exe), str(path)], timeout=15)
+            size, rgb = result.split(b"\n", 1)
+            assert size == f"{width} {height}".encode(), size
+            assert len(rgb) == width*height*3
+            def pixel(x, y):
+                index = 3*(y*width+x)
+                return rgb[index:index+3]
+            def red(p):
+                return p[0] > 200 and p[2] < 40
+            def blue(p):
+                return p[2] > 200 and p[0] < 40
+            if rotate:
+                assert blue(pixel(30, 20)) and red(pixel(30, 100))
+            elif grid:
+                assert red(pixel(20, 30)) and blue(pixel(100, 30))
+            else:
+                assert red(pixel(30, 30))
+        bad = root / "bad.heic"
+        bad.write_bytes(b"invalid")
+        result = subprocess.run([str(exe), str(bad)], capture_output=True, timeout=10)
+        assert result.returncode == 2 and not result.stdout
+        print("IMAGE_NEXT_HEIF_PRIMARY_GRID_ROTATION=PASS")
+
+if __name__ == "__main__":
+    run()

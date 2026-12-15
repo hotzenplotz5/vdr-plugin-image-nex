@@ -24,6 +24,7 @@ extern "C" {
 }
 
 #include "player-image.h"
+#include "heif-image.h"
 #include "control-image.h"
 #include "setup-image.h"
 #include "data-image.h"
@@ -235,72 +236,80 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
     if (pShell->nTargetHeight == 0) pShell->nTargetHeight = 1;
 
     AVFormatContext *fmt_ctx = nullptr;
-    if (avformat_open_input(&fmt_ctx, pShell->szSource, nullptr, nullptr) < 0) return false;
-    if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) { avformat_close_input(&fmt_ctx); return false; }
-
-    int video_stream_idx = -1;
-    for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
-        if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            video_stream_idx = i;
-            break;
-        }
-    }
-    if (video_stream_idx == -1) { avformat_close_input(&fmt_ctx); return false; }
-
-    AVCodecParameters *codecpar = fmt_ctx->streams[video_stream_idx]->codecpar;
-    const AVCodec *codec = avcodec_find_decoder(codecpar->codec_id);
-    if (!codec) {
-        avformat_close_input(&fmt_ctx);
-        return false;
-    }
-    AVCodecContext *codec_ctx = avcodec_alloc_context3(codec);
-    if (!codec_ctx) {
-        avformat_close_input(&fmt_ctx);
-        return false;
-    }
-    if (avcodec_parameters_to_context(codec_ctx, codecpar) < 0 ||
-        avcodec_open2(codec_ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&codec_ctx);
-        avformat_close_input(&fmt_ctx);
-        return false;
-    }
-
-    AVFrame *frame = av_frame_alloc();
-    AVPacket *pkt = av_packet_alloc();
-    if (!frame || !pkt) {
-        if(frame) av_frame_free(&frame);
-        if(pkt) av_packet_free(&pkt);
-        avcodec_free_context(&codec_ctx);
-        avformat_close_input(&fmt_ctx);
-        return false;
-    }
+    AVCodecContext *codec_ctx = nullptr;
+    AVFrame *frame = nullptr;
     bool decoded = false;
+    if (IsHeifImage(pShell->szSource)) {
+        frame = DecodeHeifImage(pShell->szSource);
+        if (!frame) return false;
+        decoded = true;
+    } else {
+        if (avformat_open_input(&fmt_ctx, pShell->szSource, nullptr, nullptr) < 0) return false;
+        if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) { avformat_close_input(&fmt_ctx); return false; }
 
-    // Decode fully native from source into AVFrame
-    while (av_read_frame(fmt_ctx, pkt) >= 0) {
-        if (pkt->stream_index == video_stream_idx) {
-            avcodec_send_packet(codec_ctx, pkt);
-            // The official FFmpeg standard requires an unconditional inner loop here
-            while (true) {
-                int recv_ret = avcodec_receive_frame(codec_ctx, frame);
-                if (recv_ret == 0) {
-                    decoded = true;
-                    break;
-                }
-                if (recv_ret == AVERROR(EAGAIN) || recv_ret == AVERROR_EOF || recv_ret < 0)
-                    break;
+        int video_stream_idx = -1;
+        for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
+            if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+                video_stream_idx = i;
+                break;
             }
         }
-        av_packet_unref(pkt);
-        if (decoded) break;
-    }
-    if (!decoded) {
-        avcodec_send_packet(codec_ctx, nullptr);
-        if (avcodec_receive_frame(codec_ctx, frame) == 0) {
-            decoded = true;
+        if (video_stream_idx == -1) { avformat_close_input(&fmt_ctx); return false; }
+
+        AVCodecParameters *codecpar = fmt_ctx->streams[video_stream_idx]->codecpar;
+        const AVCodec *codec = avcodec_find_decoder(codecpar->codec_id);
+        if (!codec) {
+            avformat_close_input(&fmt_ctx);
+            return false;
         }
+        codec_ctx = avcodec_alloc_context3(codec);
+        if (!codec_ctx) {
+            avformat_close_input(&fmt_ctx);
+            return false;
+        }
+        if (avcodec_parameters_to_context(codec_ctx, codecpar) < 0 ||
+            avcodec_open2(codec_ctx, codec, nullptr) < 0) {
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            return false;
+        }
+
+        frame = av_frame_alloc();
+        AVPacket *pkt = av_packet_alloc();
+        if (!frame || !pkt) {
+            if(frame) av_frame_free(&frame);
+            if(pkt) av_packet_free(&pkt);
+            avcodec_free_context(&codec_ctx);
+            avformat_close_input(&fmt_ctx);
+            return false;
+        }
+
+        // Decode fully native from source into AVFrame
+        while (av_read_frame(fmt_ctx, pkt) >= 0) {
+            if (pkt->stream_index == video_stream_idx) {
+                avcodec_send_packet(codec_ctx, pkt);
+                // The official FFmpeg standard requires an unconditional inner loop here
+                while (true) {
+                    int recv_ret = avcodec_receive_frame(codec_ctx, frame);
+                    if (recv_ret == 0) {
+                        decoded = true;
+                        break;
+                    }
+                    if (recv_ret == AVERROR(EAGAIN) || recv_ret == AVERROR_EOF || recv_ret < 0)
+                        break;
+                }
+            }
+            av_packet_unref(pkt);
+            if (decoded) break;
+        }
+        if (!decoded) {
+            avcodec_send_packet(codec_ctx, nullptr);
+            if (avcodec_receive_frame(codec_ctx, frame) == 0) {
+                decoded = true;
+            }
+        }
+        av_packet_free(&pkt);
     }
-    av_packet_free(&pkt);
 
     if (decoded) {
         // Image Scale and Aspect Ratio logic

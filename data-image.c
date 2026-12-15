@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "data-image.h"
+#include "heif-image.h"
 #include "data.h"
 #include "setup-image.h"
 
@@ -37,7 +38,7 @@ cImageData::cImageData(const char *szName, cFileSource * pSource)
   if(szName) {
     m_szFileName = m_pSource->BuildName(szName);
 #ifdef HAVE_LIBEXIF
-    if (m_szFileName) {
+    if (m_szFileName && !IsHeifImage(m_szFileName)) {
         ImageMirror mirror = NONE;
         GetRotationFromExifData(m_szFileName, m_nDefaultRotate, mirror);
         m_nDefaultMirror = static_cast<int>(mirror);

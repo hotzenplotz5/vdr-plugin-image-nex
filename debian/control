@@ -10,7 +10,8 @@ Build-Depends: debhelper-compat (= 13),
  libavformat-dev,
  libavutil-dev,
  libswscale-dev,
- libexif-dev
+ libexif-dev,
+ libheif-dev (>= 1.15)
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 Homepage: https://github.com/hotzenplotz5/vdr-plugin-image-nex
@@ -20,6 +21,7 @@ Vcs-Browser: https://github.com/hotzenplotz5/vdr-plugin-image-nex
 Package: vdr-plugin-image-next
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${vdr:Depends}
+Recommends: libheif-plugin-libde265
 Description: native photo viewer and slideshow for VDR
  Browse local picture directories, view photos as a slideshow and use
  thumbnails and EXIF metadata in the VDR on-screen display.
