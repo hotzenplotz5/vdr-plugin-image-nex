@@ -136,7 +136,7 @@ endif
 
 OBJS = image.o data.o menu.o data-image.o menu-image.o image-next-service.o \
  setup-image.o player-image.o control-image.o commands.o menu-commands.o \
- list.o heif-image.o \
+ list.o heif-image.o photo-color.o \
  liboutput/encode.o liboutput/stillimage.o liboutput/stillimage-player.o \
  libimage/xpm.o
 

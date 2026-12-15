@@ -88,7 +88,12 @@ AVFrame *DecodeHeifImage(const char *path)
     // NCLX uses the same CICP identifiers as FFmpeg. RGB conversion changes
     // matrix and range, not the source primaries or transfer function.
     heif_color_profile_nclx *rawProfile = nullptr;
-    const auto profileResult = heif_image_handle_get_nclx_color_profile(handle.get(), &rawProfile);
+    auto profileResult = heif_image_handle_get_nclx_color_profile(handle.get(), &rawProfile);
+    if (profileResult.code != heif_error_Ok || !rawProfile) {
+        if (rawProfile) heif_nclx_color_profile_free(rawProfile);
+        rawProfile = nullptr;
+        profileResult = heif_image_get_nclx_color_profile(image.get(), &rawProfile);
+    }
     std::unique_ptr<heif_color_profile_nclx, decltype(&heif_nclx_color_profile_free)>
         profile(rawProfile, heif_nclx_color_profile_free);
     if (profileResult.code == heif_error_Ok && profile) {

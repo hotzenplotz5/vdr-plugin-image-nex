@@ -32,6 +32,7 @@
 #include "data-image.h"
 #include "menu-image.h"
 #include "heif-image.h"
+#include "photo-color.h"
 #include "control-image.h"
 #include <vdr/i18n.h>
 
@@ -233,18 +234,24 @@ static std::shared_ptr<cImage> LoadThumbnail(const char* path, int maxWidth, int
         const int scaledW = quarterTurn ? newHeight : newWidth;
         const int scaledH = quarterTurn ? newWidth : newHeight;
 
-        SwsContext *sws_ctx = sws_getContext(
+        const auto colorProfile = IsHeifImage(path) ? PhotoSdrProfileFor(frame) : PhotoSdrProfile{};
+        SwsContext *sws_ctx = colorProfile.enabled ? nullptr : sws_getContext(
             frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
             scaledW, scaledH, AV_PIX_FMT_BGRA,
             SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
-        if (sws_ctx) {
+        if (sws_ctx || colorProfile.enabled) {
             std::vector<tColor> scaled(static_cast<size_t>(scaledW) * scaledH);
             uint8_t *dest[4] = {
                 reinterpret_cast<uint8_t*>(scaled.data()), nullptr, nullptr, nullptr
             };
             int destLinesize[4] = {scaledW * static_cast<int>(sizeof(tColor)), 0, 0, 0};
-            if (sws_scale(sws_ctx, frame->data, frame->linesize, 0, frame->height,
-                          dest, destLinesize) > 0) {
+            const bool rendered = colorProfile.enabled
+                ? ScaleTaggedPhoto(colorProfile, static_cast<AVPixelFormat>(frame->format),
+                                   frame->data[0], frame->linesize[0], frame->width, frame->height,
+                                   dest[0], destLinesize[0], scaledW, scaledH, true, SWS_FAST_BILINEAR)
+                : sws_scale(sws_ctx, frame->data, frame->linesize, 0, frame->height,
+                            dest, destLinesize) == scaledH;
+            if (rendered) {
                 retImage = std::make_shared<cImage>(cSize(newWidth, newHeight));
                 if (retImage && retImage->Data()) {
                     tColor *pixels = const_cast<tColor*>(retImage->Data());

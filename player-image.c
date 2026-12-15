@@ -25,6 +25,7 @@ extern "C" {
 
 #include "player-image.h"
 #include "heif-image.h"
+#include "photo-color.h"
 #include "control-image.h"
 #include "setup-image.h"
 #include "data-image.h"
@@ -312,6 +313,8 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
     }
 
     if (decoded) {
+        const auto colorProfile = IsHeifImage(pShell->szSource)
+            ? PhotoSdrProfileFor(frame) : PhotoSdrProfile{};
         // Image Scale and Aspect Ratio logic
         int src_w = frame->width;
         int src_h = frame->height;
@@ -530,39 +533,34 @@ bool cImagePlayer::DecodeNative(cDecodeRequest* pShell)
             }
         }
 
-        SwsContext *sws_ctx = sws_getContext(
-            crop_w, crop_h, workingFormat,
-            scaled_w, scaled_h, AV_PIX_FMT_RGB24,
-            SWS_BICUBIC, nullptr, nullptr, nullptr
-        );
-
-        if (sws_ctx) {
-            int linesize[4] = { (int)m_StillImage.GetWidth() * 3, 0, 0, 0 };
-            uint8_t *dest[4] = { m_StillImage.GetRGBMem() + (osd_offset_y * m_StillImage.GetWidth() + osd_offset_x) * 3, nullptr, nullptr, nullptr };
-
-            // Perform scaling and cropping
-            uint8_t *src_slice_ptr[AV_NUM_DATA_POINTERS] = {0};
-            src_slice_ptr[0] = rot_frame->data[0] + crop_y * rot_frame->linesize[0] + crop_x * pixelBytes;
-
-            const int rows = sws_scale(sws_ctx, src_slice_ptr, rot_frame->linesize,
-                                       0, crop_h, dest, linesize);
-            sws_freeContext(sws_ctx);
-            if (rows != scaled_h) {
-                av_frame_free(&rot_frame);
-                av_frame_free(&frame);
-                avcodec_free_context(&codec_ctx);
-                avformat_close_input(&fmt_ctx);
-                return false;
-            }
+        int linesize[4] = { (int)m_StillImage.GetWidth() * 3, 0, 0, 0 };
+        uint8_t *dest[4] = { m_StillImage.GetRGBMem() + (osd_offset_y * m_StillImage.GetWidth() + osd_offset_x) * 3, nullptr, nullptr, nullptr };
+        uint8_t *src_slice_ptr[AV_NUM_DATA_POINTERS] = {0};
+        src_slice_ptr[0] = rot_frame->data[0] + crop_y * rot_frame->linesize[0] + crop_x * pixelBytes;
+        int rows = 0;
+        if (colorProfile.enabled) {
+            if (ScaleTaggedPhoto(colorProfile, workingFormat, src_slice_ptr[0],
+                                 rot_frame->linesize[0], crop_w, crop_h,
+                                 dest[0], linesize[0], scaled_w, scaled_h, false, SWS_BICUBIC))
+                rows = scaled_h;
         } else {
-            esyslog("imageplugin: failed to initialize SWS scaling context");
-            av_frame_free(&rot_frame);
+            SwsContext *sws_ctx = sws_getContext(
+                crop_w, crop_h, workingFormat,
+                scaled_w, scaled_h, AV_PIX_FMT_RGB24,
+                SWS_BICUBIC, nullptr, nullptr, nullptr);
+            if (sws_ctx)
+                rows = sws_scale(sws_ctx, src_slice_ptr, rot_frame->linesize,
+                                 0, crop_h, dest, linesize);
+            sws_freeContext(sws_ctx);
+        }
+        av_frame_free(&rot_frame);
+        if (rows != scaled_h) {
+            esyslog("imageplugin: still image color/scale conversion failed");
             av_frame_free(&frame);
             avcodec_free_context(&codec_ctx);
             avformat_close_input(&fmt_ctx);
             return false;
         }
-        av_frame_free(&rot_frame);
 
         if(pShell->szNumber && ImageSetup.m_bShowNumbers) {
             cXPM::Overlay(pShell->szNumber, m_StillImage.GetRGBMem(),

@@ -98,6 +98,14 @@ int main(int argc, char **argv) {
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra",
                         "-I", str(ROOT), str(probe), str(ROOT / "heif-image.c"),
                         "-o", str(no_heif), *avutil], check=True, timeout=60)
+        color_test = root / "color-test"
+        color_flags = shlex.split(subprocess.check_output(
+            ["pkg-config", "--cflags", "--libs", "libswscale", "libavutil"], text=True))
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(ROOT), str(ROOT / "tests/photo-color-test.cxx"),
+                        str(ROOT / "photo-color.c"), "-o", str(color_test),
+                        *color_flags], check=True, timeout=60)
+        subprocess.run([str(color_test)], check=True, timeout=30)
         for color in ("red", "blue"):
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                             f"color={color}:size=64x64", "-frames:v", "1",

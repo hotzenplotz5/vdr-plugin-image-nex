@@ -41,8 +41,13 @@ HEIC/HEIF and AVIF still photos use libheif's primary-image decoder (including t
 images and container rotation/mirroring) in both existing worker paths.
 HEIF/AVIF sources above eight bits retain full-range RGB48 through native
 rotation, crop and scaling. The existing final OSD/MPEG-2 canvas still uses
-RGB24/SDR; correct ICC/PQ/HLG conversion and high-bit-depth output remain
-separate work. NCLX primaries and transfer are retained at decode.
+RGB24/SDR. Tagged BT.709, BT.2020 and Display P3 (D65) HEIF/AVIF sources
+with supported NCLX transfers use a shared SDR color transform for thumbnails
+and full pictures. PQ/HLG use a full-image channel-peak bound and a smooth
+luminance shoulder (203 nit reference white; HLG assumes 1000 nit display).
+Processing is bounded to target-size RGB48. Untagged or unsupported profiles
+retain the old path. ICC, gain maps, linear-light resize and native HDR output
+remain separate work; this is not reference-grade HDR mastering.
 Add *.heic *.heif *.avif to an existing explicit source filter to include these files.
 
 A missing or empty imagesources.conf will not expose the filesystem root.
