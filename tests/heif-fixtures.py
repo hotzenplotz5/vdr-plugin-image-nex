@@ -89,7 +89,11 @@ int main(int argc, char **argv) {
         const auto profile = PhotoSdrProfileFor(f);
         const int expected = std::atoi(argv[2]);
         if (!profile.enabled || profile.primaries != AVCOL_PRI_BT2020 ||
-            int(profile.transfer) != expected) { av_frame_free(&f); return 3; }
+            int(profile.transfer) != expected) {
+            std::fprintf(stderr,"NCLX_MISMATCH enabled=%d primaries=%d transfer=%d expected=%d\n",
+                         int(profile.enabled),int(profile.primaries),int(profile.transfer),expected);
+            av_frame_free(&f); return 3;
+        }
         std::vector<uint8_t> rgb(f->width*f->height*3);
         if (!ScaleTaggedPhoto(profile,static_cast<AVPixelFormat>(f->format),
                               f->data[0],f->linesize[0],f->width,f->height,
@@ -224,11 +228,20 @@ int main(int argc, char **argv) {
             hdr = root / (transfer + ".avif")
             subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo",
                             "-pixel_format", "yuv420p10le", "-video_size", "64x64",
-                            "-i", str(bars), "-frames:v", "1", "-c:v", "libaom-av1",
+                            "-i", str(bars), "-frames:v", "1",
+                            "-vf", "setparams=range=limited:color_primaries=bt2020:"
+                                   "color_trc=" + transfer + ":colorspace=bt2020nc",
+                            "-c:v", "libaom-av1",
                             "-still-picture", "1", "-crf", "0", "-b:v", "0",
                             "-cpu-used", "8", "-threads", "1", "-color_range", "tv",
                             "-colorspace", "bt2020nc", "-color_primaries", "bt2020",
                             "-color_trc", transfer, str(hdr)], check=True, timeout=45)
+            # Verify the muxed container actually declares the desired color
+            # profile before attributing a mismatch to the production decoder.
+            colr = mp4_payload(hdr, b"colr")
+            assert colr[:4] == b"nclx", colr.hex()
+            actual = struct.unpack(">HHH", colr[4:10])
+            assert actual == (9, code, 9), (transfer, actual, colr.hex())
             result = subprocess.check_output([str(exe), str(hdr), str(code)], timeout=15)
             size, rgb = result.split(b"\n", 1)
             assert size == b"64 64 3" and len(rgb) == 64*64*3
