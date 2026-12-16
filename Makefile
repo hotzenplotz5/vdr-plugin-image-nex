@@ -101,6 +101,17 @@ CXXFLAGS += $(shell pkg-config --cflags libavcodec)
 LIBS += $(shell pkg-config --libs libswscale)
 CXXFLAGS += $(shell pkg-config --cflags libswscale)
 
+LIBS += $(shell pkg-config --libs libavutil)
+CXXFLAGS += $(shell pkg-config --cflags libavutil)
+
+# HEIF is optional for non-Debian source builds (e.g. distributions without
+# the development library). The Debian package has an explicit Build-Depends.
+ifneq ($(shell pkg-config --exists 'libheif >= 1.15' && echo yes),)
+  DEFINES += -DHAVE_LIBHEIF
+  LIBS += $(shell pkg-config --libs libheif)
+  CXXFLAGS += $(shell pkg-config --cflags libheif)
+endif
+
 # Skindesigner integration is optional. WITH_SKINDESIGNER=0 forces a native-only build.
 WITH_SKINDESIGNER ?= auto
 SKINDESIGNER_PC := $(shell pkg-config --exists libskindesignerapi && echo libskindesignerapi || (pkg-config --exists skindesignerapi && echo skindesignerapi))
@@ -125,7 +136,7 @@ endif
 
 OBJS = image.o data.o menu.o data-image.o menu-image.o image-next-service.o \
  setup-image.o player-image.o control-image.o commands.o menu-commands.o \
- list.o \
+ list.o heif-image.o photo-color.o \
  liboutput/encode.o liboutput/stillimage.o liboutput/stillimage-player.o \
  libimage/xpm.o
 

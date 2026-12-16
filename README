@@ -12,7 +12,10 @@ Requirements
 ------------
 - VDR development headers and pkg-config (tested compilation with VDR 2.8.x
   still needs to be verified on the target distribution)
-- FFmpeg development libraries: libavcodec, libavformat, libswscale
+- FFmpeg development libraries: libavcodec, libavformat, libswscale, libavutil
+- Optional for source builds: libheif >= 1.15 and available HEVC/AV1 decoders
+  (libheif-plugin-libde265 and libheif-plugin-dav1d or libheif-plugin-aomdec on Ubuntu). The Debian package builds with HEIF support.
+  Without libheif, existing non-HEIF/AVIF formats remain available.
 - Optional: libexif for metadata and fast JPEG thumbnail extraction
 - Optional: libskindesignerapi development package for Skindesigner mode
 
@@ -26,7 +29,39 @@ Legacy entries from the image plugin configuration directory are also read.
 
 Syntax: path;display name;needs mount (0/1);filename patterns
 Example:
-  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp
+  /srv/photos;Photos;0;*.jpg *.jpeg *.png *.tif* *.bmp *.webp *.heic *.heif *.avif
+
+Still WebP images use the existing FFmpeg thumbnail and full-picture decoder.
+Sources with an explicit filename filter retain that filter; add *.webp to an
+existing source if WebP should be included. New default scans and the supplied
+example/package source patterns include WebP. This does not add animated WebP
+playback or establish HDR/HEIF support.
+
+HEIC/HEIF and AVIF still photos use libheif's primary-image decoder (including tiled
+images and container rotation/mirroring) in both existing worker paths.
+HEIF/AVIF sources above eight bits retain full-range RGB48 through native
+rotation, crop and scaling. The existing final OSD/MPEG-2 canvas still uses
+RGB24/SDR. Tagged BT.709, BT.2020 and Display P3 (D65) HEIF/AVIF sources
+with supported NCLX transfers use a shared SDR color transform for thumbnails
+and full pictures. PQ/HLG use a full-image channel-peak bound and a smooth
+luminance shoulder (203 nit reference white; HLG assumes 1000 nit display).
+Processing is bounded to target-size RGB48. Untagged or unsupported profiles
+retain the old path. ICC, gain maps, linear-light resize and native HDR output
+remain separate work; this is not reference-grade HDR mastering.
+
+The existing Automatic picture-output setting can use the optional
+VaapiVideo-Still-v1.0 service from a compatible vaapivideo build for tagged
+RGB48 PQ/HLG fullscreen photos (square pixels, Live Audio off). Image Next
+retains its control, crop/rotation, borders, slideshow and SDR canvas. It
+passes a bounded high-depth raster, not a filename or an internal FFmpeg
+object, and makes its existing foreground OSD transparent only after a
+successful native submission. Unsupported/SDR/grid pictures retain the
+normal OSD/MPEG-2 renderer; explicit OSD and MPEG-2 choices are unchanged.
+The provider checks the active control and request generation, handles HDR
+sink policy and retires held images on mode changes. Native submission is
+not a physical display acknowledgement; real TV acceptance is pending. No
+compile/link dependency on vaapivideo or changes to SuiteOSD's services.
+Add *.heic *.heif *.avif to an existing explicit source filter to include these files.
 
 A missing or empty imagesources.conf will not expose the filesystem root.
 The menu instead displays "No image sources configured".

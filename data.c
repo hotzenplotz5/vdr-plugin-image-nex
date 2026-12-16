@@ -137,8 +137,12 @@ bool cScanDir::ScanDir(cFileSource * src, const char *subdir, eScanType type,
         dir = 0;
   }
   // If is'nt set a filter use this a default
-	if(stFile == type && (0 == spec || 0>= strlen(spec)))	
-		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps";
+	if(stFile == type && (0 == spec || 0>= strlen(spec)))
+#ifdef HAVE_LIBHEIF
+		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp *.heic *.heif *.avif";
+#else
+		spec = "*.jpg *.jpeg *.jif *.jiff *.tif *.tiff *.gif *.bmp *.png *.pnm *.mps *.webp";
+#endif
 	// Check if filter is set build complex include find ( -iname "*.jpg" -o -iname "*.jpeg" -o .. )
   if(stFile == type && spec)	
 	{

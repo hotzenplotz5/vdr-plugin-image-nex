@@ -134,7 +134,7 @@ cMenuSetupImage::cMenuSetupImage(void)
           trVDR("no"), trVDR("yes")));
 
   static const char *outputModes[3] = {
-    "Automatic (OSD / MPEG-2)", "True-color OSD", "Legacy MPEG-2"
+    "Automatic (HDR / OSD / MPEG-2)", "True-color OSD", "Legacy MPEG-2"
   };
   Add(new cMenuEditStraItem(tr("Picture output"), &m_tmpSetup.m_nPictureOutput,
                            3, outputModes));
