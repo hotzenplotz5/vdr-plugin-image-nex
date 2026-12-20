@@ -66,6 +66,22 @@ Add *.heic *.heif *.avif to an existing explicit source filter to include these 
 A missing or empty imagesources.conf will not expose the filesystem root.
 The menu instead displays "No image sources configured".
 
+SVDRP photo playback
+--------------------
+For remote photo selection and automated integration tests, close any menu
+and stop existing playback before using:
+  svdrpsend PLUG image_next PLAY 0 album/example.avif
+  svdrpsend PLUG image_next PLAYSTAT
+
+The index is zero-based in configured source order. The path is relative
+to that source, not a shell command or absolute filename. A queued request
+returns a ticket; PLAYSTAT returns the latest ticket and IDLE, QUEUED,
+STARTING, STARTED or FAILED. Only one request may be pending. STARTED means
+the VDR control was launched, not that a picture has been decoded or shown.
+Playback uses the existing validated native service on VDR's main thread.
+An existing replay is not interrupted. The usual VDR SVDRP access controls
+apply. Use HITK Stop to leave playback.
+
 SuiteOSD image gallery (native VDR services)
 ------------------------------------------
 The SuiteOSD plugin can request configured photo sources, browse folders,

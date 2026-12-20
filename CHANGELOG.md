@@ -9,7 +9,10 @@ Unreleased work stays in the existing development branch and is not a release.
 
 ## [Unreleased]
 
-No additional runtime changes beyond the candidate documented below.
+- Add asynchronous SVDRP photo selection for configured image sources,
+  with request status and existing native main-thread playback.
+- Reject native playback requests if the selected photo is absent from the
+  validated album list rather than silently selecting a different image.
 
 ## [0.7.0-rc1] — 2026-11-25 (candidate only, not tagged or published)
 

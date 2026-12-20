@@ -17,6 +17,8 @@
 
 #include <getopt.h>
 #include <vdr/plugin.h>
+#include <vdr/device.h>
+#include "svdrp-photo.h"
 
 
 #include "setup-image.h"
@@ -39,6 +41,7 @@ static const char *VERSION        = IMAGE_PLUGIN_VERSION;
 class cPluginImage : public cPlugin {
     cDirItem*      m_pServiceDirItem;
     cFileSource*   m_pServiceFileSource;
+    imagenext::SvdrpPhotoQueue m_photoQueue;
 #ifdef HAVE_SKINDESIGNER
     skindesignerapi::cPluginStructure *m_pluginStructure;
 #endif
@@ -56,6 +59,9 @@ public:
   virtual cMenuSetupPage *SetupMenu(void);
   virtual bool SetupParse(const char *Name, const char *Value);
   virtual bool Service(const char *Id, void *Data);
+  void MainThreadHook(void) override;
+  const char **SVDRPHelpPages(void) override;
+  cString SVDRPCommand(const char *Command, const char *Option, int &ReplyCode) override;
 private:
   void RemoveServiceSource();
 #ifdef HAVE_SKINDESIGNER
@@ -228,6 +234,63 @@ cOsdObject *cPluginImage::MainMenuAction(void)
 cMenuSetupPage *cPluginImage::SetupMenu(void)
 {
   return new cMenuSetupImage;
+}
+
+const char **cPluginImage::SVDRPHelpPages(void)
+{
+  static const char *pages[] = {
+    "PLAY <source-index> <relative-photo-path>\n"
+    "    Queue a photo in a configured source (zero-based index, live TV only).",
+    "PLAYSTAT\n"
+    "    Report the last request ID and state; STARTED means control launched.",
+    nullptr
+  };
+  return pages;
+}
+
+cString cPluginImage::SVDRPCommand(const char *Command, const char *Option, int &ReplyCode)
+{
+  if (strcasecmp(Command, "PLAY") == 0) {
+    imagenext::Play request;
+    if (!imagenext::ParseSvdrpPlay(Option, request)) {
+      ReplyCode = 501;
+      return "PLAY requires a source index and a safe relative photo path";
+    }
+    const uint64_t ticket = m_photoQueue.Submit(std::move(request));
+    if (!ticket) {
+      ReplyCode = 550;
+      return "Photo request already pending";
+    }
+    ReplyCode = 900;
+    return cString::sprintf("%llu QUEUED", static_cast<unsigned long long>(ticket));
+  }
+  if (strcasecmp(Command, "PLAYSTAT") == 0) {
+    if (Option && *Option) {
+      ReplyCode = 501;
+      return "PLAYSTAT takes no arguments";
+    }
+    ReplyCode = 900;
+    return cString(m_photoQueue.Status().c_str());
+  }
+  return nullptr;
+}
+
+void cPluginImage::MainThreadHook(void)
+{
+  imagenext::Play request;
+  uint64_t ticket = 0;
+  if (!m_photoQueue.Take(request, ticket))
+    return;
+  // SVDRP executes on its own thread. Launch VDR controls here, never there.
+  // Do not replace an existing replay control (for example a recording).
+  const bool started = cDevice::PrimaryDevice() &&
+                       (!cDevice::PrimaryDevice()->Replaying() ||
+                        cDevice::PrimaryDevice()->Transferring()) &&
+                       HandleImageNextSuiteService(imagenext::kPlay, &request) &&
+                       request.started;
+  m_photoQueue.Finish(ticket, started);
+  isyslog("imageplugin: SVDRP photo request %llu %s",
+          static_cast<unsigned long long>(ticket), started ? "STARTED" : "FAILED");
 }
 
 bool cPluginImage::Service(const char *Id, void *Data)

@@ -233,13 +233,20 @@ bool StartPlayback(imagenext::Play &request)
     }
     // Filter the legacy recursive scanner output: it follows symlinks,
     // including entries that escape the configured imagesources.conf root.
+    bool selectedFound = false;
     for (cImageData *picture = slideshow->First(); picture; ) {
         cImageData *next = slideshow->Next(picture);
         if (!IsFileWithinSource(src, picture->Name()))
             slideshow->Del(picture);
+        else {
+            const char *basename = strrchr(picture->Name(), '/');
+            basename = basename ? basename + 1 : picture->Name();
+            if (name == basename)
+                selectedFound = true;
+        }
         picture = next;
     }
-    if (!slideshow->Count()) {
+    if (!slideshow->Count() || !selectedFound) {
         delete slideshow;
         return true;
     }
